@@ -1,4 +1,4 @@
-# LUMPI API Contract — v1
+# Жужик / Zhuzhyk API Contract — v1
 
 Версія контракту: **1** (поле `v` у кожному WebSocket-повідомленні та REST-відповідях).
 Джерело правди для перелічень: `backend/app/contract.py`.

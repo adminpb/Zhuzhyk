@@ -18,8 +18,8 @@ cd android
 
 ```bash
 adb connect 192.168.1.60:5555
-adb -s 192.168.1.60:5555 install -r app/build/outputs/apk/debug/app-debug.apk
-adb -s 192.168.1.60:5555 shell am start -n com.lumpi.tv/.MainActivity
+adb -s <TV-LAN-IP>:5555 install -r app/build/outputs/apk/debug/app-debug.apk
+adb -s <TV-LAN-IP>:5555 shell am start -n com.lumpi.tv/.MainActivity
 ```
 
 ## Налаштування
@@ -28,8 +28,8 @@ adb -s 192.168.1.60:5555 shell am start -n com.lumpi.tv/.MainActivity
 - Щоб не вводити токен пультом (лише debug-збірка):
 
 ```bash
-adb -s 192.168.1.60:5555 shell am start -n com.lumpi.tv/.MainActivity \
-  --es token <ZHUZHYK_TOKEN> --es host 192.168.1.50 --ei port 8000
+adb -s <TV-LAN-IP>:5555 shell am start -n com.lumpi.tv/.MainActivity \
+  --es token <ZHUZHYK_TOKEN> --es host <PC-LAN-IP> --ei port 8000
 ```
 
 - Режим розробки «UI з ПК»: `--ez uiFromPc true`. Тоді сторінка вантажиться з
@@ -38,7 +38,7 @@ adb -s 192.168.1.60:5555 shell am start -n com.lumpi.tv/.MainActivity \
 ## Налагодження
 
 ```bash
-adb -s 192.168.1.60:5555 logcat -s LUMPI LUMPI-JS LUMPI-TTS LUMPI-STT
+adb -s <TV-LAN-IP>:5555 logcat -s ZHUZHYK ZHUZHYK-JS ZHUZHYK-TTS ZHUZHYK-STT
 ```
 
 Debug-збірка вмикає віддалений DevTools: `chrome://inspect` у Chrome на ПК (TV у тій самій мережі через adb).
