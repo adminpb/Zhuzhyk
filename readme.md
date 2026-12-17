@@ -1,1096 +1,196 @@
-# Zhuzhyk — Technical Product Brief & Development Specification
+# 🐝 Zhuzhyk / Жужик
 
-**Назва проєкту:** Zhuzhyk  
-**Тип продукту:** Personal AI Companion for Android TV  
-**Цільовий пристрій:** Xiaomi MiTV-MSSP2  
-**Операційна система телевізора:** Android TV 9 (API 28)  
-**Основна платформа розробки:** Android / Kotlin  
-**3D-рушій:** Three.js у WebView  
-**Backend:** Python / FastAPI / Docker  
-**AI provider:** Anthropic Claude API  
-**Мова документа:** Українська  
-**Статус:** Architecture & Development Specification  
-**Версія документа:** 1.0  
-**Дата:** 16.12.2026
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/zhuzhyk-hero.svg">
+  <img alt="Zhuzhyk - a warm jelly-like bumblebee companion" src="docs/assets/zhuzhyk-hero.svg" width="760">
+</picture>
+
+### A warm, bilingual AI companion for Android TV
+
+**🇺🇦 Ukrainian heart • English ready • Home-first • Privacy by design**
+
+[![Release](https://img.shields.io/github/v/release/adminpb/Zhuzhyk?style=for-the-badge&logo=github&color=ffcc33)](https://github.com/adminpb/Zhuzhyk/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/adminpb/Zhuzhyk/ci.yml?branch=main&style=for-the-badge&logo=github-actions&label=CI&color=4caf50)](https://github.com/adminpb/Zhuzhyk/actions)
+[![License](https://img.shields.io/badge/license-Personal%20Use-blueviolet?style=for-the-badge&logo=opensourceinitiative&logoColor=white)](LICENSE)
+[![Android](https://img.shields.io/badge/Android%20TV-API%2028+-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://developer.android.com/tv)
+[![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=for-the-badge&logo=docker&logoColor=white)](https://www.docker.com/)
+
+**Коротко:** Жужик слухає, розмовляє, пам'ятає, малює емоції на екрані, жартує, прокидається сам і піклується про дім.
+
+**TL;DR:** Zhuzhyk listens, speaks, remembers, animates emotions, tells jokes, wakes itself up, and can help around the home.
+
+</div>
 
 ---
 
-# 1. Вступ: що таке Zhuzhyk
+## 🇺🇦 Українською
 
-Zhuzhyk — це персональний багатомовний AI-компаньйон, який постійно доступний на телевізорі та взаємодіє з користувачем голосом, мімікою, анімацією і контекстом.
+> Жужик — це не просто голосовий асистент. Це маленький цифровий домовичок із характером, пам'яттю, власним голосом і жвавою візуальністю на екрані телевізора.
 
-Це не просто голосовий асистент, не чат-бот із аватаром і не оболонка для Claude.
+### ✨ Чому Жужик особливий
 
-Мета проєкту — створити цифрову істоту з власною візуальною ідентичністю, характером, голосом, пам'яттю та можливістю взаємодіяти з навколишнім середовищем через Smart Home.
-
-Zhuzhyk повинен створювати відчуття присутності: він може слухати, відповідати, думати, реагувати, демонструвати емоції, змінювати вираз обличчя та супроводжувати свою мову відповідними рухами.
-
-Основна концепція:
-
-- Український характер.
-- Міжнародне ім'я та багатомовна комунікація.
-- Гендерно-нейтральна зовнішність.
-- Футуристичний, але дружній образ.
-- Природна голосова взаємодія.
-- Контекстна пам'ять.
-- Інтеграція з розумним будинком.
-- Постійна присутність на телевізорі.
-
-**Ім'я персонажа: Zhuzhyk.**
-
-Назва в інтерфейсі: `Zhuzhyk`.
-
-Можливий слоган: `YOUR DIGITAL COMPANION`.
-
-# 2. Що вже маємо
-
-## 2.1. Обладнання
-
-### Основний сервер — Windows PC
-
-| Компонент | Характеристика |
+| Можливість | Що це означає |
 |---|---|
-| ОС | Windows 11 |
-| CPU | Intel Core i5-10600K @ 4.10 GHz |
-| GPU | NVIDIA GeForce RTX 4060 Ti |
-| VRAM | 16 GB |
-| RAM | 32 GB |
-| Контейнеризація | Docker Desktop |
-| GPU passthrough | Перевірений успішно |
-| Мережа | Домашня LAN |
+| 🗣️ **Живий голос** | ElevenLabs стрімінг у реальному часі та Google TTS як резерв |
+| 👄 **Точний lip-sync** | Кадри F/A/T/Z і точні мітки літер синхронізують губи з голосом |
+| 🧠 **Пам'ять та контекст** | Жужик пам'ятає знайомих людей, попередні розмови та контекст дому |
+| 🎭 **Емоції й анімація** | Матриця, сон, стрибки, феєрверки, погляд, жестам і відео-спогади |
+| 🌦️ **Погода та час** | Реальна погода, сезонне оточення, годинник, календар і будильник |
+| 🎤 **Розпізнавання голосів** | Whisper та локальні голосові відбитки допомагають розрізняти домочадців |
+| 🏠 **Розумний дім** | Готує інтеграцію з Home Assistant та локальні сценарії |
+| 🔄 **Автооновлення** | PC оновлює Docker-сервіси, а Android TV пропонує новий APK |
 
-Docker-контейнер успішно бачить NVIDIA GeForce RTX 4060 Ti.
+<div align="center">
+  <img alt="Zhuzhyk avatar concept" src="docs/assets/zhuzhyk-avatar.svg" width="320">
+</div>
 
-Це дозволяє використовувати GPU для локального розпізнавання мовлення, AI-моделей та інших обчислень.
+### 🧰 Технології
 
-Важливо: наявність 16 GB VRAM не означає, що всі моделі можна запускати одночасно. Розмір моделей, квантизація та паралельні процеси мають враховувати доступну відеопам'ять.
+<p align="center">
+  <img src="https://img.shields.io/badge/Kotlin-Android%20TV-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin">
+  <img src="https://img.shields.io/badge/WebView-Chromium-4285F4?style=flat-square&logo=googlechrome&logoColor=white" alt="WebView">
+  <img src="https://img.shields.io/badge/Three.js-3D-000000?style=flat-square&logo=threedotjs&logoColor=white" alt="Three.js">
+  <img src="https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python">
+  <img src="https://img.shields.io/badge/FastAPI-Backend-009688?style=flat-square&logo=fastapi&logoColor=white" alt="FastAPI">
+  <img src="https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker">
+  <img src="https://img.shields.io/badge/Claude-Anthropic-D97757?style=flat-square&logo=anthropic&logoColor=white" alt="Anthropic Claude">
+  <img src="https://img.shields.io/badge/ElevenLabs-TTS-0A0A0A?style=flat-square&logoColor=white" alt="ElevenLabs">
+  <img src="https://img.shields.io/badge/Whisper-Speech%20Recognition-74AA9C?style=flat-square&logo=openai&logoColor=white" alt="Whisper">
+  <img src="https://img.shields.io/badge/WebSocket-Real%20time-5A29E4?style=flat-square" alt="WebSocket">
+  <img src="https://img.shields.io/badge/Home%20Assistant-Smart%20Home-41BDF5?style=flat-square&logo=homeassistant&logoColor=white" alt="Home Assistant">
+  <img src="https://img.shields.io/badge/GitHub%20Actions-CI-2088FF?style=flat-square&logo=githubactions&logoColor=white" alt="GitHub Actions">
+</p>
 
-### Телевізор — клієнт Zhuzhyk
-
-| Параметр | Значення |
-|---|---|
-| Модель | Xiaomi MiTV-MSSP2 |
-| Android | Android TV 9 |
-| API level | 28 |
-| Build | PI.7646 release-keys |
-| Kernel | 4.9.118+ |
-| Security patch | 05.10.2021 |
-
-Телевізор використовується як постійний візуальний та аудіоінтерфейс Zhuzhyk.
-
-AI-обчислення на телевізорі не виконуються. Вони винесені на окремий Windows PC.
-
-Продуктивність WebView, доступність мікрофона, апаратне декодування аудіо та можливості GPU телевізора потрібно перевірити практичними тестами.
-
-## 2.2. Вже обраний технологічний стек
-
-| Рівень | Технологія |
-|---|---|
-| Android application | Kotlin |
-| Android IDE | Android Studio |
-| Minimum Android API | 28 |
-| UI | WebView |
-| 3D | Three.js |
-| 3D character | VRM 1.0 — цільовий формат |
-| VRM integration | three-vrm |
-| Backend | Python / FastAPI |
-| Communication | WebSocket + REST |
-| AI | Anthropic Claude API |
-| Speech recognition | faster-whisper |
-| TTS | Piper або багатомовний TTS provider |
-| Containers | Docker Compose |
-| Messaging | MQTT / Mosquitto |
-| Smart Home | Home Assistant |
-| Storage | PostgreSQL |
-| Cache / session state | Redis |
-
-Остаточний вибір TTS-рушія, моделей Whisper, бази даних та параметрів GPU потрібно підтвердити під час реалізації.
-
-# 3. Що вже створено програмно
-
-Підготовлено стартовий Android-проєкт:
-
-`mi-tv-ai-companion-android-starter.zip`
-
-У ньому є:
-
-- Kotlin Android Activity.
-- Android TV launcher entry.
-- Повноекранний режим.
-- Landscape orientation.
-- WebView.
-- Three.js procedural 3D scene.
-- Проста голографічна голова.
-- Анімація руху та частинок.
-- Кнопки керування.
-- Native Android SpeechRecognizer integration.
-- Native Android TextToSpeech integration.
-- Заготовки WebSocket та REST.
-- README з інструкціями збирання.
-
-Цей проєкт є технічним MVP-каркасом.
-
-**Він ще не є повноцінним Zhuzhyk.**
-
-Поточна 3D-сцена не є VRM-моделлю. Мовна взаємодія не має завершеного AI pipeline. Пам'ять, повноцінний lip-sync, багатомовний TTS, авторизація та інтеграція Smart Home ще не реалізовані.
-
-Розробникам потрібно використовувати цей каркас як основу для наступної ітерації, а не вважати його завершеним продуктом.
-
-# 4. Головна архітектура системи
-
-Архітектура має бути розділена на два основні вузли.
-
-## 4.1. Zhuzhyk TV Client
-
-Виконується на Xiaomi MiTV-MSSP2.
-
-Відповідає за:
-
-- Відображення 3D-персонажа.
-- Візуальні стани.
-- Міміку.
-- Анімацію.
-- Lip-sync.
-- Відтворення голосу.
-- Захоплення аудіо з мікрофона.
-- Відображення субтитрів.
-- Керування з пульта.
-- Підключення до Backend.
-- Відновлення з'єднання.
-
-Телевізор не повинен містити API-ключ Claude або інші секрети.
-
-## 4.2. Zhuzhyk AI Server
-
-Виконується на Windows PC через Docker Desktop.
-
-Відповідає за:
-
-- Прийом аудіо.
-- Speech-to-Text.
-- Визначення мови.
-- Обробку контексту.
-- Виклик Claude API.
-- Формування відповіді.
-- Визначення емоції та поведінки персонажа.
-- Text-to-Speech.
-- Пам'ять.
-- Smart Home.
-- Зберігання налаштувань.
-- Логування.
-- Керування сесіями.
-
-## 4.3. Загальна схема
+### 🏗️ Архітектура
 
 ```mermaid
-flowchart TB
-    TV["Xiaomi Mi TV<br/>Android 9"]
-    APK["Zhuzhyk Android APK<br/>Kotlin"]
-    WEB["WebView<br/>Three.js + VRM"]
-    AUDIO["Microphone / Audio Output"]
-    WS["WebSocket / REST"]
-    
-    PC["Windows 11 PC<br/>Docker Desktop"]
-    API["FastAPI Gateway"]
-    STT["faster-whisper"]
-    AI["Claude API"]
-    MEMORY["Memory Service<br/>PostgreSQL + Redis"]
-    TTS["TTS Engine"]
-    HA["Home Assistant"]
-    MQTT["Mosquitto MQTT"]
-    
-    TV --> APK
-    APK --> WEB
-    APK --> AUDIO
-    WEB --> WS
-    AUDIO --> WS
-    WS <--> API
-    API --> STT
-    STT --> AI
-    AI <--> MEMORY
-    AI --> TTS
-    AI --> HA
-    HA <--> MQTT
+flowchart LR
+    TV["📺 Xiaomi MiTV<br/>Android 9 / Kotlin"]
+    WEB["🎨 WebView<br/>Three.js"]
+    PC["💻 Windows PC<br/>Docker + GPU"]
+    VOICE["🎙️ Whisper<br/>speaker recognition"]
+    AI["🤖 Claude"]
+    TTS["🗣️ ElevenLabs<br/>streaming"]
+    CACHE["💾 memory & cache"]
+
+    TV <-->|REST / WebSocket| PC
+    TV --> WEB
+    PC --> VOICE
+    PC --> AI
+    PC --> TTS
+    AI <--> CACHE
+    TTS -->|F/A/T/Z frames| TV
 ```
 
-# 5. Візуальна ідентичність Zhuzhyk
-
-Це один із найважливіших напрямків проєкту.
-
-Ми не хочемо стандартний мультяшний аватар, звичайну людину або типового робота.
-
-Zhuzhyk — футуристична цифрова істота з людською мімікою та впізнаваною індивідуальністю.
-
-## 5.1. Стать та зовнішність
-
-Персонаж має бути гендерно-нейтральним.
-
-Не потрібно явно виражених жіночих або чоловічих рис.
-
-Основні характеристики:
-
-- Андрогінна зовнішність.
-- Людиноподібне обличчя.
-- Виразні очі.
-- Можливість природної міміки.
-- Футуристичні елементи.
-- Легка голографічна стилізація.
-- Висока якість матеріалів та освітлення.
-- Не надто агресивний sci-fi дизайн.
-- Дружній та інтелектуальний вигляд.
-
-Візуальна стилістика:
-
-- Dark navy background.
-- Cyan / turquoise accents.
-- Blue and violet lighting.
-- Subtle neon.
-- Soft holographic effects.
-- Volumetric feeling.
-- Minimalist futuristic UI.
-
-Базова палітра:
-
-```text
-Background: #0B1426
-Primary cyan: #48DDF5
-Secondary blue: #368BFF
-Violet accent: #9068FF
-Text: #EAF7FF
-Muted text: #8AA9C0
-```
-
-## 5.2. Формат 3D-моделі
-
-Цільовий формат: VRM 1.0.
-
-Рекомендована інтеграція:
-
-- Three.js.
-- @pixiv/three-vrm.
-- VRM expressions.
-- VRM humanoid bones.
-- VRMA animations або сумісні анімаційні кліпи.
-
-Модель повинна бути оптимізована для обмеженого Android TV hardware.
-
-Потрібно передбачити:
-
-- Контроль кількості полігонів.
-- Обмеження розміру текстур.
-- Контроль кількості draw calls.
-- Обмеження particle effects.
-- Контроль frame rate.
-- Можливість вимикати дорогі ефекти.
-- Adaptive quality.
-
-Необхідно провести performance profiling безпосередньо на цільовому телевізорі.
-
-## 5.3. Позиція персонажа
-
-Основний режим — персонаж у центрі екрана або трохи зміщений від центру.
-
-Необхідно передбачити:
-
-1. Fullscreen Avatar Mode.
-2. Avatar + Subtitles.
-3. Listening Mode.
-4. Speaking Mode.
-5. Idle Mode.
-6. Sleep / Ambient Mode.
-
-Інтерфейс має бути мінімалістичним.
-
-Zhuzhyk не повинен постійно показувати зайві кнопки, меню чи технічну інформацію.
-
-# 6. Система емоцій та поведінки
-
-Персонаж повинен мати власну систему станів.
-
-Мінімальний перелік:
-
-| State | Опис |
-|---|---|
-| idle | Спокійна присутність |
-| listening | Слухає користувача |
-| thinking | Обробляє запит |
-| speaking | Говорить |
-| happy | Радіє |
-| curious | Зацікавлений |
-| surprised | Здивований |
-| concerned | Стурбований |
-| confused | Не розуміє |
-| sleeping | Режим очікування |
-| error | Технічна помилка |
-
-Для кожного стану необхідно передбачити:
-
-- Facial expression.
-- Eye movement.
-- Head movement.
-- Body movement.
-- Animation duration.
-- Transition.
-- Optional sound effect.
-
-Переходи між станами мають бути плавними.
-
-Не повинно бути різкого перемикання емоцій без анімаційного переходу.
-
-## 6.1. AI не повинен керувати кожним кадром
-
-Claude повертає семантичні команди.
-
-Локальний Animation Controller на телевізорі відповідає за реальне відтворення анімації.
-
-Наприклад:
-
-```json
-{
-  "text": "Привіт! Радий тебе бачити.",
-  "language": "uk",
-  "emotion": "happy",
-  "gesture": "small_wave",
-  "avatar_state": "speaking",
-  "speaking_style": "friendly",
-  "priority": "normal"
-}
-```
-
-Це приклад цільового контракту, а не вже реалізований формат.
-
-# 7. Голосова взаємодія
-
-Голос — основний канал спілкування з Zhuzhyk.
-
-Система має працювати природно, без необхідності постійно користуватися пультом.
-
-## 7.1. Speech-to-Text
-
-Основний цільовий рушій: faster-whisper на Windows PC.
-
-Причини:
-
-- Локальне виконання.
-- Використання NVIDIA GPU.
-- Багатомовність.
-- Відсутність необхідності передавати аудіо сторонньому STT-провайдеру.
-- Можливість контролювати обробку аудіо.
-
-Модель необхідно вибрати експериментально.
-
-Потрібно протестувати:
-
-- small.
-- medium.
-- large-v3 або сумісну оптимізовану версію.
-
-Зважати на VRAM та одночасне навантаження від інших компонентів.
-
-## 7.2. Багатомовність
-
-Zhuzhyk має автоматично визначати мову користувача.
-
-Цільові мови:
-
-- Українська.
-- Англійська.
-- Німецька.
-- Польська.
-- Інші мови, які підтримують обрані STT/TTS та LLM.
-
-Очікувана поведінка:
-
-1. Користувач говорить українською.
-2. STT розпізнає українську.
-3. Zhuzhyk відповідає українською.
-4. Користувач переходить на англійську.
-5. Zhuzhyk автоматично переходить на англійську.
-
-Мова не повинна бути жорстко зафіксована в системі.
-
-Необхідно передбачити ручне налаштування основної мови та можливість її перевизначення.
-
-## 7.3. Захоплення аудіо
-
-Потрібно дослідити два сценарії:
-
-**Сценарій A — Android SpeechRecognizer**
-
-Поточний starter APK використовує Android SpeechRecognizer.
-
-Це може працювати, якщо прошивка телевізора має сумісний recognition service.
-
-Але не можна покладатися на це як на гарантовану можливість.
-
-**Сценарій B — прямий аудіопотік на ПК**
-
-Рекомендований основний production-сценарій.
-
-Android APK захоплює аудіо через Android AudioRecord і передає PCM/audio chunks на FastAPI через WebSocket.
-
-ПК виконує faster-whisper.
-
-Цей варіант забезпечує контроль над STT та багатомовністю.
-
-Потрібно перевірити доступність мікрофона телевізора та реальну доступність його апаратного мікрофона.
-
-Мікрофон пульта Xiaomi не можна вважати гарантовано доступним сторонньому APK: він може бути зарезервований Google Assistant.
-
-Передбачити альтернативи:
-
-- Пульт із сумісним мікрофоном.
-- Зовнішній USB-мікрофон.
-- Інший сумісний аудіопристрій.
-- Push-to-talk.
-
-## 7.4. Text-to-Speech
-
-TTS може виконуватися локально на ПК або через хмарного провайдера.
-
-Потрібно оцінити:
-
-- Якість української мови.
-- Якість англійської.
-- Підтримку інших мов.
-- Природність голосу.
-- Швидкість генерації.
-- Streaming audio.
-- Можливість керування інтонацією.
-
-Piper можна використати як один із локальних варіантів, але якість голосів для кожної мови потрібно перевірити.
-
-Також допускається Azure Speech або інший багатомовний TTS provider.
-
-Важливо: голос Zhuzhyk повинен бути впізнаваним та стабільним між сесіями.
-
-# 8. Lip-sync
-
-Це обов'язкова частина фінального продукту.
-
-Під час мовлення Zhuzhyk його рот має синхронізуватися з голосом.
-
-Бажаний підхід:
-
-1. TTS генерує аудіо.
-2. Разом з аудіо формується інформація про visemes або phoneme timing.
-3. Аудіо передається на телевізор.
-4. WebView отримує відповідний timeline.
-5. VRM Expression Controller змінює форму рота.
-6. Відтворення аудіо та анімація синхронізовані.
-
-Потрібно підтримати:
-
-- Silence.
-- A / I / U / E / O.
-- Closed mouth.
-- Smile.
-- Talking.
-- Transitional mouth shapes.
-
-Якщо провайдер TTS не повертає phoneme timing, можна використовувати локальний алгоритм аналізу аудіосигналу як початкове рішення.
-
-Необхідно уникати простого випадкового відкривання рота під час мовлення.
-
-# 9. AI Brain — Claude API
-
-Основний LLM provider: Anthropic Claude API.
-
-Claude відповідає за:
-
-- Розуміння запиту.
-- Генерацію відповіді.
-- Контекстну поведінку.
-- Емоційний тон.
-- Вибір жестів.
-- Визначення стану персонажа.
-- Використання пам'яті.
-- Виклик дозволених інструментів.
-
-Важливо: API key зберігається виключно на сервері Windows PC.
-
-Ніколи не передавати API key у WebView або APK.
-
-## 9.1. Структура відповіді AI
-
-Рекомендований структурований контракт:
-
-```json
-{
-  "text": "Привіт! Як справи?",
-  "language": "uk",
-  "emotion": "happy",
-  "gesture": "small_wave",
-  "avatar_state": "speaking",
-  "speaking_style": "friendly",
-  "actions": [],
-  "memory_updates": []
-}
-```
-
-Потрібно забезпечити валідацію JSON на Backend.
-
-Необхідно передбачити fallback, якщо LLM повернув невалідний JSON або невідомий animation state.
-
-## 9.2. Особистість Zhuzhyk
-
-Zhuzhyk повинен бути:
-
-- Дружнім.
-- Розумним.
-- Спокійним.
-- З почуттям гумору.
-- Не надмірно балакучим.
-- Уважним до контексту.
-- Природним у діалозі.
-- Здатним визнавати, що чогось не знає.
-
-Він не повинен звучати як стандартний робот або корпоративний IVR.
-
-Основна мова за замовчуванням — українська, але він повинен вільно переходити на інші підтримувані мови.
-
-# 10. Пам'ять та персоналізація
-
-Zhuzhyk повинен мати довгострокову пам'ять.
-
-Необхідно розділити:
-
-1. Короткострокову пам'ять поточної розмови.
-2. Довгострокову пам'ять.
-3. Налаштування користувача.
-4. Історію взаємодій.
-5. Контекст Smart Home.
-6. Системні налаштування.
-
-PostgreSQL — основне сховище.
-
-Redis — кеш, короткочасний контекст та сесійні дані.
-
-Потрібно передбачити:
-
-- Збереження важливих фактів.
-- Пошук релевантних спогадів.
-- Оновлення застарілої інформації.
-- Видалення пам'яті за запитом користувача.
-- Перегляд та редагування збереженої інформації.
-- Контроль доступу.
-
-Пам'ять не повинна безконтрольно зберігати всі розмови.
-
-Необхідно реалізувати механізм визначення того, що варто зберігати.
-
-# 11. Smart Home Integration
-
-Одна з ключових можливостей Zhuzhyk — інтеграція з розумним будинком.
-
-Основний інтеграційний рівень — Home Assistant.
-
-MQTT / Mosquitto використовується для обміну повідомленнями між сумісними пристроями та сервісами.
-
-Цільові можливості:
-
-- Вмикати та вимикати світло.
-- Керувати освітленням.
-- Змінювати яскравість.
-- Керувати розетками.
-- Перевіряти температуру.
-- Отримувати стан датчиків.
-- Запускати сценарії.
-- Керувати іншими сумісними пристроями.
-
-Приклад:
-
-Користувач: «Жужик, вимкни світло у вітальні».
-
-Zhuzhyk:
-
-1. Розпізнає команду.
-2. Визначає відповідну Home Assistant entity.
-3. Перевіряє дозвіл на дію.
-4. Викликає сервіс Home Assistant.
-5. Отримує результат.
-6. Повідомляє користувача.
-
-Важливо: AI не повинен отримувати необмежений доступ до Home Assistant.
-
-Потрібен allowlist дозволених entity та actions, а для небезпечних дій — підтвердження користувача.
-
-# 12. Android TV Application
-
-## 12.1. Основні вимоги
-
-- Kotlin.
-- Android Studio.
-- minSdk 28.
-- Підтримка Android TV launcher.
-- Landscape.
-- Immersive fullscreen.
-- WebView.
-- JavaScript bridge.
-- Three.js.
-- VRM support.
-- AudioRecord.
-- Audio playback.
-- WebSocket.
-- REST API.
-
-## 12.2. Керування пультом
-
-Zhuzhyk має підтримувати стандартні Android TV input events.
-
-| Кнопка | Дія |
-|---|---|
-| OK / Center | Почати взаємодію |
-| Back | Назад / закрити меню |
-| Up / Down | Навігація |
-| Left / Right | Навігація |
-| Play/Pause | Керування аудіо, якщо передбачено |
-| Menu | Налаштування |
-
-Потрібно реалізувати повну навігацію без сенсорного екрана.
-
-## 12.3. Startup та lifecycle
-
-Потрібно передбачити:
-
-- Запуск Zhuzhyk з Android TV launcher.
-- Збереження налаштувань.
-- Відновлення WebSocket.
-- Коректну обробку втрати мережі.
-- Обробку переходу телевізора в sleep.
-- Відновлення після повернення з standby.
-- Відсутність зайвих фонових процесів.
-
-Автоматичний запуск після перезавантаження телевізора можна додати окремим етапом.
-
-Необхідно врахувати обмеження Android 9 щодо background activity launch та політики прошивки Xiaomi.
-
-## 12.4. Налаштування
-
-Потрібна окрема Settings screen.
-
-Мінімальні параметри:
-
-- Backend IP.
-- Backend port.
-- WebSocket URL.
-- HTTP URL.
-- Connection status.
-- Language.
-- TTS voice.
-- Microphone mode.
-- Avatar quality.
-- Animation quality.
-- Subtitles.
-- Debug mode.
-
-Необхідно зберігати конфігурацію локально.
-
-# 13. Backend Architecture
-
-Рекомендована структура сервісів:
-
-```text
-zhuzhyk/
-│
-├── docker-compose.yml
-├── .env
-├── .env.example
-│
-├── backend/
-│   ├── app/
-│   │   ├── main.py
-│   │   ├── api/
-│   │   ├── websocket/
-│   │   ├── ai/
-│   │   ├── speech/
-│   │   ├── memory/
-│   │   ├── smart_home/
-│   │   ├── avatar/
-│   │   ├── security/
-│   │   └── config/
-│   ├── Dockerfile
-│   └── requirements.txt
-│
-├── services/
-│   ├── whisper/
-│   ├── tts/
-│   ├── postgres/
-│   ├── redis/
-│   └── mqtt/
-│
-├── frontend/
-│   ├── index.html
-│   ├── src/
-│   │   ├── main.js
-│   │   ├── avatar/
-│   │   ├── animation/
-│   │   ├── expressions/
-│   │   ├── audio/
-│   │   └── network/
-│   └── assets/
-│
-└── docs/
-```
-
-Це рекомендована логічна структура, а не обов'язково набір окремих Docker-контейнерів для кожної папки.
-
-## 13.1. API
-
-Мінімальні endpoints:
-
-```text
-GET  /health
-GET  /api/config
-POST /api/avatar
-POST /api/chat
-POST /api/audio
-GET  /api/session
-WS   /ws
-WS   /ws/audio
-```
-
-Необхідно узгодити точні схеми запитів і відповідей.
-
-## 13.2. WebSocket
-
-WebSocket використовується для:
-
-- Статусу персонажа.
-- Команд анімації.
-- Передавання аудіо.
-- Отримання тексту.
-- Streaming TTS.
-- Отримання результатів AI.
-- Reconnection.
-- Ping / pong.
-
-Приклад події:
-
-```json
-{
-  "type": "avatar.state",
-  "payload": {
-    "state": "listening",
-    "emotion": "curious"
-  }
-}
-```
-
-Приклад текстової відповіді:
-
-```json
-{
-  "type": "assistant.response",
-  "payload": {
-    "text": "Звичайно, зараз перевірю.",
-    "language": "uk",
-    "emotion": "happy"
-  }
-}
-```
-
-Розробникам необхідно створити версіонований API contract.
-
-# 14. Docker та GPU
-
-Система повинна працювати через Docker Compose на Windows 11.
-
-GPU: NVIDIA RTX 4060 Ti 16 GB.
-
-GPU passthrough до Docker перевірений.
-
-Потрібно реалізувати та протестувати:
-
-- CUDA-compatible runtime.
-- faster-whisper GPU execution.
-- GPU memory monitoring.
-- Model loading.
-- Model unloading.
-- Error handling.
-- CPU fallback.
-
-Необхідно уникати зайвого дублювання моделей у VRAM.
-
-Claude API залишається основним LLM на першому етапі.
-
-Локальна LLM може бути додана пізніше як optional fallback.
-
-# 15. Безпека
-
-Безпека є обов'язковою частиною архітектури.
-
-Вимоги:
-
-1. Claude API key зберігається тільки на Backend.
-2. APK не містить секретних ключів.
-3. Backend повинен вимагати авторизацію.
-4. WebSocket повинен перевіряти токен.
-5. Smart Home API не повинен бути відкритий для довільних команд.
-6. Небезпечні операції вимагають підтвердження.
-7. Не виставляти Backend у публічний інтернет без належного захисту.
-8. Не зберігати аудіо без визначеної потреби та згоди.
-9. Передбачити контроль доступу до пам'яті.
-10. Логувати системні помилки без витоку секретів.
-
-Для домашньої LAN можна почати з локальної авторизації та токенів, але production-рішення має передбачати захищений транспорт.
-
-Поточний starter має прототипні мережеві налаштування, які не можна вважати production security.
-
-# 16. UX — досвід взаємодії
-
-Основна ідея: Zhuzhyk має бути живою присутністю на телевізорі, а не програмою, якою постійно потрібно керувати.
-
-## 16.1. Idle Mode
-
-Коли немає взаємодії:
-
-- Персонаж спокійно присутній.
-- Періодично моргає.
-- Робить мінімальні рухи.
-- Може змінювати погляд.
-- Не створює надмірної анімаційної активності.
-
-## 16.2. Listening Mode
-
-Коли користувач говорить:
-
-- Персонаж переводить погляд у напрямку камери.
-- Змінюється вираз очей.
-- З'являється індикатор слухання.
-- За потреби відображається рівень аудіосигналу.
-- Після завершення фрази переходить у Thinking.
-
-## 16.3. Thinking Mode
-
-- Невеликий рух голови.
-- Погляд убік або вгору.
-- Стримана анімація.
-- Візуальний сигнал обробки запиту.
-
-## 16.4. Speaking Mode
-
-- Lip-sync.
-- Природні рухи очей.
-- Невеликі рухи голови.
-- Відповідна емоція.
-- Субтитри за потреби.
-
-## 16.5. Sleep Mode
-
-- Зменшення яскравості візуальних ефектів.
-- Спокійна анімація.
-- Мінімальне навантаження на GPU телевізора.
-- Відсутність непотрібного прослуховування, якщо користувач вимкнув цю функцію.
-
-# 17. Продуктивність
-
-Цільовий пристрій — Android TV 9, тому продуктивність необхідно вимірювати на реальному телевізорі.
-
-Цільові показники:
-
-| Показник | Бажаний результат |
-|---|---|
-| FPS | 30 стабільних або більше |
-| Initial loading | До 10 секунд після кешування ресурсів |
-| Idle GPU load | Мінімальний |
-| WebSocket reconnect | Автоматичний |
-| Audio latency | Мінімально можлива |
-| Lip-sync | Візуально синхронізований |
-| Memory | Без витоків при тривалій роботі |
-
-Це цільові показники для тестування, а не підтверджені характеристики телевізора.
-
-Необхідно передбачити Low / Medium / High quality profiles.
-
-# 18. Етапи реалізації
-
-## Stage 1 — Android TV Foundation
-
-Мета: отримати стабільний APK на реальному телевізорі.
-
-Завдання:
-
-- Перевірити Gradle build.
-- Встановити APK.
-- Перевірити launcher.
-- Перевірити fullscreen.
-- Перевірити WebView.
-- Перевірити Three.js.
-- Перевірити пульт.
-- Перевірити аудіо.
-- Перевірити мікрофон.
-- Перевірити продуктивність.
-
-Результат: стабільний Android TV application.
-
-## Stage 2 — Zhuzhyk Visual Identity
-
-Мета: створити справжнього персонажа.
-
-Завдання:
-
-- Підготувати VRM-модель.
-- Оптимізувати модель.
-- Інтегрувати three-vrm.
-- Створити Animation Controller.
-- Створити expression system.
-- Реалізувати idle.
-- Реалізувати listening.
-- Реалізувати thinking.
-- Реалізувати speaking.
-- Реалізувати емоції.
-
-Результат: живий 3D-персонаж.
-
-## Stage 3 — AI Backend
-
-Мета: забезпечити повноцінний діалог.
-
-Завдання:
-
-- FastAPI Gateway.
-- Anthropic Claude API.
-- Session management.
-- Structured response.
-- WebSocket.
-- Error handling.
-- Logging.
-- Authorization.
-
-Результат: Zhuzhyk розуміє запити та відповідає.
-
-## Stage 4 — Voice Pipeline
-
-Мета: повноцінне голосове спілкування.
-
-Завдання:
-
-- AudioRecord.
-- WebSocket audio streaming.
-- faster-whisper.
-- Language detection.
-- TTS.
-- Audio playback.
-- Streaming response.
-- Lip-sync.
-- Barge-in / interruption.
-
-Результат: природний голосовий діалог.
-
-## Stage 5 — Memory
-
-Мета: зробити Zhuzhyk персональним компаньйоном.
-
-Завдання:
-
-- PostgreSQL.
-- Redis.
-- Short-term context.
-- Long-term memory.
-- Memory retrieval.
-- Memory management.
-- User settings.
-
-Результат: збереження та використання контексту між розмовами.
-
-## Stage 6 — Smart Home
-
-Мета: інтеграція з будинком.
-
-Завдання:
-
-- Home Assistant integration.
-- MQTT.
-- Entity discovery.
-- Allowlist.
-- Action confirmation.
-- State feedback.
-
-Результат: керування Smart Home голосом.
-
-## Stage 7 — Production UX
-
-Мета: довести продукт до щоденного використання.
-
-Завдання:
-
-- Settings screen.
-- Startup behavior.
-- Network recovery.
-- Diagnostics.
-- Performance tuning.
-- OTA/update strategy.
-- Security hardening.
-- Long-running stability tests.
-
-Результат: стабільний домашній AI-компаньйон.
-
-# 19. Критерії приймання
-
-Проєкт не вважається завершеним лише тому, що APK запускається.
-
-Мінімальні критерії фінального MVP:
-
-- Zhuzhyk запускається на Xiaomi MiTV-MSSP2.
-- Працює без браузера та ручного відкриття вебсторінки.
-- Має повноекранний інтерфейс.
-- Відображає VRM-персонажа.
-- Персонаж має кілька емоцій.
-- Працює багатомовне розпізнавання.
-- Zhuzhyk відповідає голосом.
-- Lip-sync синхронізований з аудіо.
-- Є двостороння комунікація з ПК.
-- Є контекст поточної розмови.
-- Пам'ять зберігається між сесіями.
-- Працює відновлення після втрати мережі.
-- Пульт забезпечує базову навігацію.
-- Секрети не зберігаються в APK.
-- Є можливість вимкнути мікрофон.
-- Smart Home працює через контрольований API.
-
-# 20. Принципи розробки
-
-1. Не переносити важкі AI-обчислення на телевізор.
-2. Не прив'язувати систему до одного TTS provider.
-3. Не прив'язувати систему до одного LLM provider без потреби.
-4. Не дозволяти LLM безпосередньо виконувати довільні команди.
-5. Розділити AI logic та animation logic.
-6. Усі міжсервісні контракти мають бути документовані.
-7. Передбачити offline/error states.
-8. Враховувати обмеження Android TV 9.
-9. Не використовувати неперевірені можливості мікрофона пульта як архітектурну залежність.
-10. Кожен етап повинен мати перевірюваний результат.
-
-# 21. Очікуваний кінцевий результат
-
-Ми хочемо отримати систему, у якій телевізор стає постійним інтерфейсом до персонального AI.
-
-Користувач заходить у кімнату, бачить Zhuzhyk, звертається до нього природною мовою.
-
-Zhuzhyk реагує, слухає, розуміє контекст, відповідає голосом, демонструє емоції та синхронізує міміку з мовленням.
-
-Він пам'ятає важливий контекст попередніх взаємодій, може допомагати з повсякденними завданнями та керувати розумним будинком.
-
-Він не повинен виглядати як стандартний голосовий асистент із намальованим обличчям.
-
-**Zhuzhyk — це персональна цифрова істота, яка живе на екрані телевізора, має власний характер і стає частиною домашнього середовища.**
+### 🔐 Секрети та приватність
+
+- API-ключі зберігаються лише у `.env` на локальному ПК.
+- `.env`, голосові відбитки, пам'ять і кеш не додаються до Git.
+- Телевізор отримує спільний локальний токен; він не містить ключі хмарних сервісів.
+- ElevenLabs обробляє вибране мовлення у хмарі; це треба врахувати в налаштуваннях приватності.
 
 ---
 
-# 22. Першочергове завдання для команди
+## 🇬🇧 In English
 
-Перед початком масштабної реалізації потрібно:
+> Zhuzhyk is a small, warm digital house spirit for Android TV: a bilingual AI companion with personality, memory, expressive animation, and a voice of its own.
 
-1. Відкрити наявний Android starter у Android Studio.
-2. Перевірити Gradle Sync та збирання APK.
-3. Встановити APK на Xiaomi MiTV-MSSP2.
-4. Перевірити WebView та Three.js на реальному телевізорі.
-5. Перевірити мікрофон і TTS.
-6. Виміряти FPS, RAM та стабільність.
-7. Підготувати технічний звіт із результатами.
-8. Після цього затвердити остаточну конфігурацію 3D-моделі та аудіопайплайна.
+### ✨ Highlights
 
-Не починати розробку складної VRM-анімації до перевірки продуктивності телевізора.
+- **Character-first UX:** the interface is built around a living 3D companion, not a conventional chat box.
+- **Real-time voice:** ElevenLabs streaming with WebSocket/REST fallback and precise lip-sync data.
+- **Multilingual:** Ukrainian, English, German, and Polish are supported across the voice pipeline.
+- **Local orchestration:** Docker services run on a Windows PC with GPU acceleration.
+- **Android TV native shell:** Kotlin, WebView, hardware audio, microphone, updates, launcher, and settings.
+- **Warm visual language:** golden rim light, soft matcap shading, seasonal backgrounds, slow fireflies, and juicy motion.
+- **Resilient fallback:** built-in Google TTS remains available if the PC or ElevenLabs is unavailable.
+- **Automatic updates:** Docker images and Android APK releases keep the TV system current.
 
-**Головний пріоритет першої ітерації: стабільний Zhuzhyk на реальному Xiaomi MiTV-MSSP2.**
+### 🚀 Quick start
+
+1. Copy the example settings:
+   ```bash
+   cp .env.example .env
+   ```
+2. Set at least:
+   ```dotenv
+   ZHUZHYK_TOKEN=replace-with-a-long-random-secret
+   OWNER_NAME=Your name
+   ELEVENLABS_API_KEY=
+   ANTHROPIC_API_KEY=
+   ```
+3. Start the PC services:
+   ```bash
+   docker compose up -d --build
+   ```
+4. Open the frontend:
+   ```text
+   http://localhost:8000
+   ```
+5. Build and install the Android TV APK:
+   ```bash
+   cd android
+   ./gradlew assembleRelease
+   ```
+
+### 📦 Repository layout
+
+```text
+Zhuzhyk/
+├── android/          # Android TV Kotlin application
+├── backend/          # FastAPI gateway, memory, TTS, updates
+├── frontend/         # Three.js scene and UI
+├── voice/            # Whisper and speaker recognition
+├── updater/          # Docker image updater
+├── docs/             # architecture and assets
+├── .env.example      # documented local configuration
+├── docker-compose.yml
+└── VERSION           # single source for release versions
+```
+
+### 🧪 Quality & development
+
+- Backend tests: `python -m pytest -q`
+- Frontend syntax: `node --check`
+- Android build: `./gradlew assembleDebug`
+- CI: backend tests, updater syntax, frontend syntax, and Android debug build
+- Keep the TV build at 30 FPS: verify the real Mali GPU, WebView path, and no debug overlays before release.
+
+### 🖼️ Visual identity
+
+Zhuzhyk uses:
+
+- a round jelly-like body;
+- a soft golden matcap highlight;
+- a dense up-swept hairstyle;
+- warm firefly-like particles;
+- suspended jelly droplets;
+- expressive eyes and a playful smile;
+- `30 fps` motion tuned for Mali-470 / WebView.
+
+---
+
+## 📚 Documentation
+
+- [Technical runbook](docs/RUNBOOK.md)
+- [API contract](docs/api-contract.md)
+- [License](LICENSE)
+- [Changelog](CHANGELOG.md)
+
+## 🏷️ Hashtags
+
+`#Zhuzhyk` `#Жужик` `#AndroidTV` `#AICompanion` `#Threejs` `#FastAPI`
+`#ElevenLabs` `#ClaudeAI` `#Whisper` `#Docker` `#Kotlin`
+`#UkraineMade` `#MadeInUkraine` `#ЦифровийДомовичок` `#РозумнийДім`
+
+---
+
+<div align="center">
+
+### Built with warmth, curiosity, and too much personality.
+
+**© 2026 Volodymyr Havryliuk**
+
+</div>

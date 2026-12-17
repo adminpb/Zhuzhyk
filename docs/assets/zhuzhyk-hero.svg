@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="420" viewBox="0 0 760 420" role="img" aria-labelledby="title desc">
+  <title id="title">Zhuzhyk</title>
+  <desc id="desc">A warm round golden-blue jelly-like home spirit with a fluffy hairstyle</desc>
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="45%" r="70%">
+      <stop offset="0" stop-color="#26345d"/>
+      <stop offset=".55" stop-color="#131a34"/>
+      <stop offset="1" stop-color="#090b18"/>
+    </radialGradient>
+    <radialGradient id="body" cx="35%" cy="22%" r="75%">
+      <stop offset="0" stop-color="#fff1aa" stop-opacity=".92"/>
+      <stop offset=".18" stop-color="#72d9ef"/>
+      <stop offset=".62" stop-color="#3f8fd5"/>
+      <stop offset="1" stop-color="#243265"/>
+    </radialGradient>
+    <linearGradient id="hair" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffe994"/>
+      <stop offset=".55" stop-color="#e9bd54"/>
+      <stop offset="1" stop-color="#9d6635"/>
+    </linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="12"/>
+    </filter>
+  </defs>
+  <rect width="760" height="420" rx="28" fill="url(#bg)"/>
+  <ellipse cx="380" cy="350" rx="178" ry="25" fill="#f6bd64" opacity=".12" filter="url(#glow)"/>
+  <g fill="#ffd66b">
+    <circle cx="158" cy="126" r="3"/><circle cx="604" cy="108" r="4"/>
+    <circle cx="654" cy="260" r="3"/><circle cx="119" cy="298" r="4"/>
+    <circle cx="575" cy="330" r="2"/><circle cx="211" cy="73" r="2"/>
+  </g>
+  <g fill="#79ddeb" opacity=".75">
+    <circle cx="178" cy="178" r="2"/><circle cx="622" cy="175" r="2"/>
+    <circle cx="536" cy="76" r="2"/><circle cx="252" cy="344" r="2"/>
+  </g>
+  <ellipse cx="380" cy="246" rx="128" ry="118" fill="#55c6dc" opacity=".22" filter="url(#glow)"/>
+  <ellipse cx="380" cy="245" rx="118" ry="112" fill="url(#body)" stroke="#9aeaf4" stroke-opacity=".45" stroke-width="3"/>
+  <ellipse cx="380" cy="269" rx="88" ry="66" fill="#62aee3" opacity=".18"/>
+  <path d="M286 167C267 137 289 101 322 105C314 68 367 51 391 82C414 50 465 67 458 111C493 103 511 143 488 169Z" fill="url(#hair)" stroke="#ffeaa0" stroke-width="3"/>
+  <path d="M305 143C327 121 349 119 366 132C383 103 420 104 435 133C453 119 472 126 480 145" fill="none" stroke="#fff1a8" stroke-width="7" stroke-linecap="round" opacity=".8"/>
+  <g>
+    <ellipse cx="338" cy="238" rx="28" ry="35" fill="#071326"/>
+    <ellipse cx="422" cy="238" rx="28" ry="35" fill="#071326"/>
+    <circle cx="330" cy="226" r="9" fill="#ffffff"/>
+    <circle cx="414" cy="226" r="9" fill="#ffffff"/>
+    <circle cx="347" cy="249" r="5" fill="#71d9ef"/>
+    <circle cx="431" cy="249" r="5" fill="#71d9ef"/>
+  </g>
+  <path d="M348 286Q380 314 412 286" fill="none" stroke="#071326" stroke-width="8" stroke-linecap="round"/>
+  <ellipse cx="300" cy="278" rx="14" ry="7" fill="#ffad8f" opacity=".35"/>
+  <ellipse cx="460" cy="278" rx="14" ry="7" fill="#ffad8f" opacity=".35"/>
+  <g fill="url(#body)" stroke="#84dcec" stroke-width="2">
+    <path d="M325 328q18 24 36 0q-10-22-36 0z"/>
+    <path d="M399 328q18 24 36 0q-10-22-36 0z"/>
+  </g>
+  <text x="380" y="390" text-anchor="middle" fill="#f7f1c8" font-family="Arial, sans-serif" font-weight="700" font-size="24" letter-spacing="5">ЖУЖИК</text>
+</svg>
