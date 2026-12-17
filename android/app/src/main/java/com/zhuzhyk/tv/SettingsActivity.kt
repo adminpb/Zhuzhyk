@@ -1,4 +1,4 @@
-package com.lumpi.tv
+package com.zhuzhyk.tv
 
 import android.app.Activity
 import android.graphics.Color

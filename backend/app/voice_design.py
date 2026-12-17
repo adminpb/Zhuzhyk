@@ -1,4 +1,4 @@
-"""Voice casting for LUMPI (ElevenLabs Voice Design), run inside the backend container:
+"""Voice casting for ZHUZHYK (ElevenLabs Voice Design), run inside the backend container:
 
     docker compose exec backend python -m app.voice_design design            # 3 previews per round
     docker compose exec backend python -m app.voice_design design "опис..."  # own description
@@ -81,7 +81,7 @@ async def save(gid: str, name: str) -> None:
             f"{API}/text-to-voice",
             headers={"xi-api-key": s.elevenlabs_api_key},
             json={"voice_name": name, "voice_description": desc[:1000], "generated_voice_id": gid,
-                  "labels": {"project": "lumpi"}},
+                  "labels": {"project": "zhuzhyk"}},
         )
         if r.status_code != 200:
             sys.exit(f"save failed: HTTP {r.status_code} {r.text[:500]}")

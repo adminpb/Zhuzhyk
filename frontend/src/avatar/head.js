@@ -1,4 +1,4 @@
-// Жужик (code name LUMPI): a small velvet bumblebee: a big round fuzzy head with huge eyes, a striped
+// Жужик (code name ZHUZHYK): a small velvet bumblebee: a big round fuzzy head with huge eyes, a striped
 // tummy under it, tiny black arms with mitten hands, little boots, two antennae with glowing balls and
 // iridescent wings that buzz behind him.
 // Everything that runs per pixel is in shaders; the CPU only moves a few joints and the antenna points.
@@ -468,7 +468,7 @@ const GEST_ARMS = { small_wave: 'wave', shrug: 'shrug', yawn: 'stretch', stretch
   look_tuft: 'listen', wiggle: 'excited' };
 const lerp8 = (out, b, k) => { for (let i = 0; i < 8; i++) out[i] += (b[i] - out[i]) * k; };
 
-export class LumpiHead {
+export class ZhuzhykHead {
   constructor(quality) {
     const seg = quality.segments;
     const low = quality.name === 'low';

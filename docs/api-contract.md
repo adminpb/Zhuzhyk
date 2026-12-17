@@ -5,7 +5,7 @@
 
 ## Авторизація
 
-- Спільний секрет `ZHUZHYK_TOKEN` з `.env` на ПК. Для сумісності старий `LUMPI_TOKEN` також приймається.
+- Спільний секрет `ZHUZHYK_TOKEN` з `.env` на ПК. Для сумісності старий `ZHUZHYK_TOKEN` також приймається.
 - REST: заголовок `Authorization: Bearer <ZHUZHYK_TOKEN>`. Без нього або з невірним — `401`.
 - WebSocket: `?token=<ZHUZHYK_TOKEN>` у URL (браузер не вміє ставити заголовки на WS). Невірний токен — сервер закриває з'єднання з кодом **4401**.
 - Ключ Claude (`ANTHROPIC_API_KEY`) є тільки на сервері; TV і сторінка його ніколи не бачать.
@@ -83,7 +83,7 @@
 
 Сторінка `frontend/` працює і в браузері, і у WebView APK. У WebView доступний нативний міст.
 
-### JS → Kotlin: `window.LumpiNative`
+### JS → Kotlin: `window.ZhuzhykNative`
 
 | Метод | Опис |
 |---|---|
@@ -96,7 +96,7 @@
 | `openSettings()` | відкрити нативний екран налаштувань |
 | `log(level, message)` | записати в logcat |
 
-### Kotlin → JS: `window.lumpiNative(type, payload)`
+### Kotlin → JS: `window.zhuzhykNative(type, payload)`
 
 | type | payload |
 |---|---|

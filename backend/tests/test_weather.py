@@ -17,7 +17,7 @@ KYIV = ZoneInfo("Europe/Kyiv")
 
 def _settings(tmp_path=None, **kw):
     kw.setdefault("weather_city", "Ужгород")
-    return Settings(lumpi_token=TOKEN, serve_frontend=False, weather_lat=48.6208, weather_lon=22.2879,
+    return Settings(zhuzhyk_token=TOKEN, serve_frontend=False, weather_lat=48.6208, weather_lon=22.2879,
                     weather_file=str(tmp_path / "weather.json") if tmp_path else "", **kw)
 
 
@@ -126,7 +126,7 @@ def test_failed_fetch_keeps_no_data_and_never_raises(tmp_path):
     w = _weather(tmp_path, lambda req: httpx.Response(500))
     assert asyncio.run(w.refresh()) is False
     assert w.payload() is None and w.context_line() == ""
-    off = Weather(Settings(lumpi_token=TOKEN, weather_lat=0))
+    off = Weather(Settings(zhuzhyk_token=TOKEN, weather_lat=0))
     assert off.enabled is False and asyncio.run(off.refresh()) is False
 
 
@@ -146,14 +146,14 @@ def test_context_line_is_short_and_has_the_numbers():
 
 
 def test_brain_puts_the_weather_into_the_context_note():
-    s = Settings(lumpi_token=TOKEN, weather_city="Ужгород")
+    s = Settings(zhuzhyk_token=TOKEN, weather_city="Ужгород")
     note = ClaudeBrain(s, client=object(), weather=lambda: "Погода вдома (Ужгород) зараз: 5°.")._now_note()
     assert "Місто дому: Ужгород. Погода вдома (Ужгород) зараз: 5°." in note
     assert "невідоме" in ClaudeBrain(s, client=object(), weather=lambda: "")._now_note()
 
 
 def test_weather_endpoint_and_websocket():
-    app = create_app(Settings(lumpi_token=TOKEN, serve_frontend=False), brain=FakeBrain())
+    app = create_app(Settings(zhuzhyk_token=TOKEN, serve_frontend=False), brain=FakeBrain())
     with TestClient(app) as c:
         assert c.get("/api/weather").status_code == 401
         r = c.get("/api/weather", headers=AUTH)

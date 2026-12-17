@@ -19,7 +19,7 @@ cd android
 ```bash
 adb connect <TV-LAN-IP>:5555
 adb -s <TV-LAN-IP>:5555 install -r app/build/outputs/apk/debug/app-debug.apk
-adb -s <TV-LAN-IP>:5555 shell am start -n com.lumpi.tv/.MainActivity
+adb -s <TV-LAN-IP>:5555 shell am start -n com.zhuzhyk.tv/.MainActivity
 ```
 
 ## Налаштування
@@ -28,7 +28,7 @@ adb -s <TV-LAN-IP>:5555 shell am start -n com.lumpi.tv/.MainActivity
 - Щоб не вводити токен пультом (лише debug-збірка):
 
 ```bash
-adb -s <TV-LAN-IP>:5555 shell am start -n com.lumpi.tv/.MainActivity \
+adb -s <TV-LAN-IP>:5555 shell am start -n com.zhuzhyk.tv/.MainActivity \
   --es token <ZHUZHYK_TOKEN> --es host <PC-LAN-IP> --ei port 8000
 ```
 
@@ -45,7 +45,7 @@ Debug-збірка вмикає віддалений DevTools: `chrome://inspect
 
 ## Міст JS ↔ Android
 
-`window.LumpiNative`: `getConfig()`, `getDeviceInfo()`, `speak(text, lang, id)`, `stopSpeaking()`,
+`window.ZhuzhykNative`: `getConfig()`, `getDeviceInfo()`, `speak(text, lang, id)`, `stopSpeaking()`,
 `listen(lang)`, `stopListening()`, `openSettings()`, `log(level, msg)`.
-Події від Android: `window.lumpiNative(type, payload)` — `tts.ready|start|word|done|error`,
+Події від Android: `window.zhuzhykNative(type, payload)` — `tts.ready|start|word|done|error`,
 `stt.ready|begin|level|partial|result|error|end`, `lifecycle`, `config.changed`.

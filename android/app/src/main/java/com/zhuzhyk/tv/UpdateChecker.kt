@@ -1,4 +1,4 @@
-package com.lumpi.tv
+package com.zhuzhyk.tv
 
 import android.content.ActivityNotFoundException
 import android.content.Context

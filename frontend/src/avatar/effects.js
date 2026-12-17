@@ -1,4 +1,4 @@
-// Scene effects for LUMPI's antics and movie flashbacks: Matrix rain, hyperspace streaks, Kapitoshka rain,
+// Scene effects for ZHUZHYK's antics and movie flashbacks: Matrix rain, hyperspace streaks, Kapitoshka rain,
 // an E.T. moon, a Terminator HUD, sleepy "Z"s and a firefly to chase — plus the world behind Жужик:
 // the painted meadow sky (day / night by the home's real time and sunrise / sunset) and the real home weather
 // (rain, drizzle, snow, sleet, fog, clouds, wind, thunderstorms with lightning).
@@ -181,7 +181,7 @@ void main() {
 }
 `;
 
-// ---------- Terminator HUD: a target reticle around LUMPI (only that square is drawn; the corner
+// ---------- Terminator HUD: a target reticle around ZHUZHYK (only that square is drawn; the corner
 // brackets and the readout are static DOM — a full-screen shader cost the TV 5 fps)
 const hudVertex = /* glsl */ `
 attribute vec2 aCorner;
@@ -293,7 +293,7 @@ const clamp01 = (x) => Math.max(0, Math.min(1, x));
 const smooth = (x) => { x = clamp01(x); return x * x * (3 - 2 * x); };
 const ease = (v, tgt, k) => v + (tgt - v) * k;
 
-// per effect: background colour (sRGB), how much of the sky it covers, LUMPI theme colour, theme amount, LUMPI brightness
+// per effect: background colour (sRGB), how much of the sky it covers, ZHUZHYK theme colour, theme amount, ZHUZHYK brightness
 const LOOKS = {
   matrix: { bg: rgb(0x000a03), amt: 1, theme: new THREE.Color('#33ff77'), mix: 0.85, dim: 1 },
   warp: { bg: rgb(0x02030c), amt: 1, theme: null, mix: 0, dim: 1 },
@@ -626,7 +626,7 @@ export class Effects {
       : w.cloud > 0.25 ? 'partly' : 'clear';
   }
 
-  /** dt, LUMPI's head (for the theme and the Z's), whether he sleeps, camera aspect. */
+  /** dt, ZHUZHYK's head (for the theme and the Z's), whether he sleeps, camera aspect. */
   update(dt, head, sleeping, aspect) {
     this.time = (this.time + dt) % 3600;
     for (const k of this.levelKeys) {
@@ -712,7 +712,7 @@ export class Effects {
     su.uFogCol.value.set(fc[0], fc[1], fc[2]);
     su.uFog.value = fogAmt;
 
-    // background and LUMPI's theme follow the strongest effect
+    // background and ZHUZHYK's theme follow the strongest effect
     let best = null, bl = 0;
     for (const k of this.lookKeys) if (L[k] > bl) { bl = L[k]; best = k; }
     let fxAmt = 0;
@@ -755,7 +755,7 @@ export class Effects {
     const c = [0, 1, 2].map((i) => lerp(lerp(lerp(DAY_AVG[i], NIGHT_AVG[i], n) * tint[i], fc[i], fogAmt), [fx.x, fx.y, fx.z][i], fxAmt) * sh);
     this.bg.setRGB(Math.min(1, c[0]), Math.min(1, c[1]), Math.min(1, c[2]), THREE.SRGBColorSpace);
 
-    // Z's rise from above LUMPI's head while he sleeps
+    // Z's rise from above ZHUZHYK's head while he sleeps
     const rp = head.root.position;
     for (let i = 0; i < this.zzz.length; i++) {
       const z = this.zzz[i];

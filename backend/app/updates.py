@@ -17,7 +17,7 @@ import httpx
 from .config import Settings
 from .version import APP_VERSION, parse, version_code
 
-log = logging.getLogger("lumpi.updates")
+log = logging.getLogger("zhuzhyk.updates")
 
 _SHA = re.compile(r"^[0-9a-f]{64}$")
 API = "https://api.github.com"

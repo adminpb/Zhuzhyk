@@ -31,7 +31,7 @@ def make(handler, **kw):
         calls.append(request)
         return handler(request)
 
-    s = Settings(lumpi_token=TOKEN, update_repo="o/r", **kw)
+    s = Settings(zhuzhyk_token=TOKEN, update_repo="o/r", **kw)
     return Updates(s, client=httpx.AsyncClient(transport=httpx.MockTransport(wrapped))), calls
 
 
@@ -80,7 +80,7 @@ def test_offline_reports_current_and_keeps_last_good():
         return httpx.Response(200, json=release(), headers={"etag": '"e1"'})
 
     now = [1000.0]
-    s = Settings(lumpi_token=TOKEN, update_repo="o/r")
+    s = Settings(zhuzhyk_token=TOKEN, update_repo="o/r")
     u = Updates(s, client=httpx.AsyncClient(transport=httpx.MockTransport(handler)), clock=lambda: now[0])
     r = asyncio.run(u.latest())
     assert r["version"] == APP_VERSION and r["apk_url"] is None
@@ -100,7 +100,7 @@ def test_etag_304_keeps_release():
         return httpx.Response(304) if len(seen) > 1 else httpx.Response(200, json=release(), headers={"etag": '"e1"'})
 
     now = [0.0]
-    s = Settings(lumpi_token=TOKEN, update_repo="o/r")
+    s = Settings(zhuzhyk_token=TOKEN, update_repo="o/r")
     u = Updates(s, client=httpx.AsyncClient(transport=httpx.MockTransport(handler)), clock=lambda: now[0])
     asyncio.run(u.latest())
     now[0] += 7200
@@ -116,7 +116,7 @@ def test_disabled_never_calls_github():
 
 def test_endpoints():
     u, _ = make(lambda r: httpx.Response(200, json=release()))
-    app = create_app(Settings(lumpi_token=TOKEN, serve_frontend=False), updates=u)
+    app = create_app(Settings(zhuzhyk_token=TOKEN, serve_frontend=False), updates=u)
     with TestClient(app) as c:
         assert c.get("/health").json()["version"] == APP_VERSION
         assert c.get("/api/version").json() == {"version": APP_VERSION, "versionCode": version_code(APP_VERSION)}

@@ -28,7 +28,7 @@ class Clock:
 
 
 def _alarm(now_ms, tmp_path=None):
-    s = Settings(lumpi_token=TOKEN, alarm_file=str(tmp_path / "alarm.json") if tmp_path else "")
+    s = Settings(zhuzhyk_token=TOKEN, alarm_file=str(tmp_path / "alarm.json") if tmp_path else "")
     return Alarm(s, clock=Clock(now_ms))
 
 
@@ -76,14 +76,14 @@ def test_set_payload_context_line_and_expiry(tmp_path):
     a.now_ms.ms = _ms(2026, 12, 18, 1, 0)
     assert a.context_line() == "Будильник: стоїть на 07:00 (сьогодні)."
 
-    again = Alarm(Settings(lumpi_token=TOKEN, alarm_file=str(tmp_path / "alarm.json")), clock=a.now_ms)
+    again = Alarm(Settings(zhuzhyk_token=TOKEN, alarm_file=str(tmp_path / "alarm.json")), clock=a.now_ms)
     assert again.payload()["at"] == p["at"] and again.message == p["message"]        # survives a restart
 
     a.now_ms.ms = p["at"] + 30 * 60 * 1000                    # ringing: kept a while for the TV
     assert "час уже настав" in a.context_line() and a.payload()["at"] == p["at"]
     a.now_ms.ms = p["at"] + EXPIRE_MS + 1                     # long past: gone, also from the file
     assert a.payload()["at"] is None and a.context_line() == ""
-    assert Alarm(Settings(lumpi_token=TOKEN, alarm_file=str(tmp_path / "alarm.json")),
+    assert Alarm(Settings(zhuzhyk_token=TOKEN, alarm_file=str(tmp_path / "alarm.json")),
                  clock=a.now_ms).payload()["at"] is None
 
 
@@ -102,7 +102,7 @@ def test_new_alarm_replaces_old_cancel_done_and_default_message():
 
 
 def test_brain_note_has_the_alarm_and_the_ntp_time():
-    s = Settings(lumpi_token=TOKEN)
+    s = Settings(zhuzhyk_token=TOKEN)
     note = ClaudeBrain(s, client=object(), alarm=lambda: "Будильник: стоїть на 07:00 (завтра).",
                        clock=lambda: _ms(2026, 12, 17, 6, 42))._now_note()
     assert "четвер, 17.12.2026, 06:42" in note and "Будильник: стоїть на 07:00 (завтра)." in note
@@ -124,7 +124,7 @@ class AlarmBrain(FakeBrain):
 @pytest.fixture
 def alarm_app():
     brain = AlarmBrain()
-    app = create_app(Settings(lumpi_token=TOKEN, serve_frontend=False), brain=brain)
+    app = create_app(Settings(zhuzhyk_token=TOKEN, serve_frontend=False), brain=brain)
     with TestClient(app) as c:
         yield app, c, brain
 

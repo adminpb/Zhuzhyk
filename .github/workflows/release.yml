@@ -1,4 +1,4 @@
-# Release: every push to master. Bump VERSION (and add a CHANGELOG.md section) to publish a release;
+# Release: every push to main. Bump VERSION (and add a CHANGELOG.md section) to publish a release;
 # a push without a version bump only runs the tests (the tag v<VERSION> already exists).
 #
 # Publishes:
@@ -12,7 +12,7 @@ name: Release
 
 on:
   push:
-    branches: [master]
+    branches: [main]
   workflow_dispatch:
 
 permissions:

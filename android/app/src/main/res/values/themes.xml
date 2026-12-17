@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Lumpi" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
-        <item name="android:windowBackground">@color/lumpi_bg</item>
-        <item name="android:colorBackground">@color/lumpi_bg</item>
-        <item name="android:colorPrimary">@color/lumpi_bg</item>
-        <item name="android:colorPrimaryDark">@color/lumpi_bg</item>
-        <item name="android:colorAccent">@color/lumpi_cyan</item>
-        <item name="android:textColorPrimary">@color/lumpi_text</item>
-        <item name="android:textColorSecondary">@color/lumpi_muted</item>
+    <style name="Theme.Zhuzhyk" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">@color/zhuzhyk_bg</item>
+        <item name="android:colorBackground">@color/zhuzhyk_bg</item>
+        <item name="android:colorPrimary">@color/zhuzhyk_bg</item>
+        <item name="android:colorPrimaryDark">@color/zhuzhyk_bg</item>
+        <item name="android:colorAccent">@color/zhuzhyk_cyan</item>
+        <item name="android:textColorPrimary">@color/zhuzhyk_text</item>
+        <item name="android:textColorSecondary">@color/zhuzhyk_muted</item>
         <item name="android:windowAnimationStyle">@null</item>
     </style>
 </resources>

@@ -17,11 +17,11 @@ val appVersionCode: Int = Regex("""^(\d+)\.(\d+)\.(\d+)""").find(appVersion)?.de
 val releaseKeystore: File? = System.getenv("ANDROID_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }?.let(::File)
 
 android {
-    namespace = "com.lumpi.tv"
+    namespace = "com.zhuzhyk.tv"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.lumpi.tv"
+        applicationId = "com.zhuzhyk.tv"
         minSdk = 28
         targetSdk = 36
         versionCode = appVersionCode

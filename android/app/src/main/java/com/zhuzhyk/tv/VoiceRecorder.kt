@@ -1,4 +1,4 @@
-package com.lumpi.tv
+package com.zhuzhyk.tv
 
 import android.media.AudioFormat
 import android.media.AudioRecord
@@ -26,8 +26,8 @@ class VoiceRecorder(
     private val emit: (String, JSONObject) -> Unit,
     private val onPcUnavailable: () -> Unit,
 ) {
-    /** PUSH: the button (7 s to start talking). FOLLOW: the answer window right after LUMPI asked something.
-     *  WAKE: LUMPI sleeps, the mic waits as long as it takes for a voice (no level events, stricter start). */
+    /** PUSH: the button (7 s to start talking). FOLLOW: the answer window right after ZHUZHYK asked something.
+     *  WAKE: ZHUZHYK sleeps, the mic waits as long as it takes for a voice (no level events, stricter start). */
     enum class Mode {
         PUSH, FOLLOW, WAKE;
         companion object { fun of(s: String?) = entries.firstOrNull { it.name.equals(s, true) } ?: PUSH }
@@ -59,7 +59,7 @@ class VoiceRecorder(
         this.mode = mode
         stopRequested = false
         cancelled = false
-        worker = Thread({ run(lang) }, "lumpi-recorder").also { it.start() }
+        worker = Thread({ run(lang) }, "zhuzhyk-recorder").also { it.start() }
     }
 
     /** Push-to-talk end: if speech has begun, send what we have; otherwise cancel quietly. */
@@ -67,11 +67,11 @@ class VoiceRecorder(
         if (worker != null) stopRequested = true
     }
 
-    /** LUMPI starts talking: a hands-free mic closes (he must not hear himself; this TV also stalls capture
+    /** ZHUZHYK starts talking: a hands-free mic closes (he must not hear himself; this TV also stalls capture
      *  while it plays sound). A button recording is left alone. */
     fun cancelHandsFree() {
         if (worker != null && mode != Mode.PUSH) {
-            Log.i(TAG, "hands-free listening closed: LUMPI speaks")
+            Log.i(TAG, "hands-free listening closed: ZHUZHYK speaks")
             cancel()
             emit("stt.end", JSONObject().put("mode", mode.name.lowercase()).put("closed", true))
         }
@@ -342,7 +342,7 @@ class VoiceRecorder(
     }
 
     private companion object {
-        const val TAG = "LUMPI-STT"
+        const val TAG = "ZHUZHYK-STT"
         const val SR = 16000
         const val FRAME = 320                 // 20 ms at 16 kHz
         const val CALIB_FRAMES = 15           // 300 ms noise floor

@@ -34,7 +34,7 @@ import httpx
 
 from .config import Settings
 
-log = logging.getLogger("lumpi.geo")
+log = logging.getLogger("zhuzhyk.geo")
 
 REFRESH_SECONDS = 24 * 3600     # a household rarely moves
 RETRY_SECONDS = 3600            # after a lookup with no usable answer

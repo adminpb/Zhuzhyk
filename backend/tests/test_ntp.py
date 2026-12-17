@@ -78,7 +78,7 @@ def _ntp(answers):
         if isinstance(a, Exception):
             raise a
         return a
-    return Ntp(Settings(lumpi_token=TOKEN, ntp_servers=",".join(answers)), query_fn=fake)
+    return Ntp(Settings(zhuzhyk_token=TOKEN, ntp_servers=",".join(answers)), query_fn=fake)
 
 
 def test_median_of_three_ignores_an_outlier_and_slow_answers():
@@ -106,12 +106,12 @@ def test_unreachable_servers_fall_back_to_the_system_clock_and_keep_the_last_off
     assert asyncio.run(good.refresh()) is False
     assert good.synced and good.offset_ms == 2000.0          # the last good offset stays
 
-    off = Ntp(Settings(lumpi_token=TOKEN, ntp_servers=""))
+    off = Ntp(Settings(zhuzhyk_token=TOKEN, ntp_servers=""))
     assert off.enabled is False and asyncio.run(off.refresh()) is False
 
 
 def test_time_ping_pong_over_the_websocket_and_api_time():
-    app = create_app(Settings(lumpi_token=TOKEN, serve_frontend=False), brain=FakeBrain())
+    app = create_app(Settings(zhuzhyk_token=TOKEN, serve_frontend=False), brain=FakeBrain())
     with TestClient(app) as c:
         app.state.ntp.offset_ms, app.state.ntp.synced = 60_000.0, True      # the PC clock is a minute behind
         with c.websocket_connect(f"/ws?token={TOKEN}") as ws:

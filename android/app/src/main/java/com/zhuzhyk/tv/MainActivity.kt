@@ -1,4 +1,4 @@
-package com.lumpi.tv
+package com.zhuzhyk.tv
 
 import android.Manifest
 import android.annotation.SuppressLint
@@ -62,7 +62,7 @@ class MainActivity : Activity() {
         applyDevExtras(intent)
         takeAlarmExtra(intent)   // the page asks for it once it has loaded (takePendingAlarm)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        window.setBackgroundDrawableResource(R.color.lumpi_bg)
+        window.setBackgroundDrawableResource(R.color.zhuzhyk_bg)
         hideSystemUi()
 
         tts = SpeechOut(this, prefs, ::emit)
@@ -103,7 +103,7 @@ class MainActivity : Activity() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
                 assetLoader.shouldInterceptRequest(request.url)
 
-            // the bridge (token, microphone) belongs to LUMPI's own page: no navigating anywhere else
+            // the bridge (token, microphone) belongs to ZHUZHYK's own page: no navigating anywhere else
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val ok = request.url.host == Uri.parse(currentUiUrl).host
                 if (!ok) Log.w(TAG, "blocked navigation to ${request.url.host}")
@@ -122,7 +122,7 @@ class MainActivity : Activity() {
             }
         }
         updater = UpdateChecker(this, prefs, ::emit).also { it.start() }   // before the page can ask it
-        webView.addJavascriptInterface(LumpiBridge(this), "LumpiNative")
+        webView.addJavascriptInterface(ZhuzhykBridge(this), "ZhuzhykNative")
         loadUi()
 
         if (!prefs.isConfigured) openSettings()
@@ -139,7 +139,7 @@ class MainActivity : Activity() {
 
     /**
      * Debug builds only: configure from adb instead of typing on the remote, e.g.
-     * adb shell am start -n com.lumpi.tv/.MainActivity --es token XXX --es host 192.168.1.50 --ei port 8000 --ez uiFromPc true
+     * adb shell am start -n com.zhuzhyk.tv/.MainActivity --es token XXX --es host 192.168.1.50 --ei port 8000 --ez uiFromPc true
      */
     private fun applyDevExtras(intent: Intent?): Boolean {
         if (!BuildConfig.DEBUG || intent == null) return false
@@ -180,7 +180,7 @@ class MainActivity : Activity() {
             return
         }
         if (tts.isSpeaking) {
-            // cut LUMPI short, and give the TV speaker a moment so the mic does not hear his last word
+            // cut ZHUZHYK short, and give the TV speaker a moment so the mic does not hear his last word
             tts.stop()
             ui.postDelayed({ listenNow(lang, mode) }, MIC_AFTER_TTS_MS)
         } else listenNow(lang, mode)
@@ -197,7 +197,7 @@ class MainActivity : Activity() {
         }
     }
 
-    /** LUMPI was asked to be louder or quieter: the TV's own volume, two steps, with the system volume bar. */
+    /** ZHUZHYK was asked to be louder or quieter: the TV's own volume, two steps, with the system volume bar. */
     fun adjustVolume(direction: Int) {
         val am = getSystemService(android.media.AudioManager::class.java) ?: return
         val dir = if (direction > 0) android.media.AudioManager.ADJUST_RAISE else android.media.AudioManager.ADJUST_LOWER
@@ -289,7 +289,7 @@ class MainActivity : Activity() {
 
     /** Native → JS event. Safe to call from any thread. */
     fun emit(type: String, payload: JSONObject) {
-        val js = "window.lumpiNative && window.lumpiNative(${JSONObject.quote(type)}, ${payload})"
+        val js = "window.zhuzhykNative && window.zhuzhykNative(${JSONObject.quote(type)}, ${payload})"
         runOnUiThread {
             if (!destroyed && ::webView.isInitialized) webView.evaluateJavascript(js, null)
         }
@@ -300,7 +300,7 @@ class MainActivity : Activity() {
             if (event.action == KeyEvent.ACTION_UP) openSettings()
             return true
         }
-        // The remote's microphone/search button: talk to LUMPI instead of opening Google Assistant.
+        // The remote's microphone/search button: talk to ZHUZHYK instead of opening Google Assistant.
         if (event.keyCode in VOICE_KEYS) {
             Log.i(TAG, "voice key ${event.keyCode} action ${event.action}")
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) emit("remote.voice", JSONObject())
@@ -355,18 +355,18 @@ class MainActivity : Activity() {
         recorder.release()
         tts.shutdown()
         if (::updater.isInitialized) updater.stop()
-        webView.removeJavascriptInterface("LumpiNative")
+        webView.removeJavascriptInterface("ZhuzhykNative")
         (webView.parent as? android.view.ViewGroup)?.removeView(webView)
         webView.destroy()
         super.onDestroy()
     }
 
     private companion object {
-        const val TAG = "LUMPI"
-        const val JS_TAG = "LUMPI-JS"
+        const val TAG = "ZHUZHYK"
+        const val JS_TAG = "ZHUZHYK-JS"
         const val REQ_AUDIO = 501
         const val REQ_ALARM = 502
-        const val ACTION_ALARM = "com.lumpi.tv.ALARM"
+        const val ACTION_ALARM = "com.zhuzhyk.tv.ALARM"
         const val EXTRA_ALARM = "alarm"
         const val PC_RETRY_MS = 60_000L
         const val MIC_AFTER_TTS_MS = 250L

@@ -25,5 +25,5 @@ WebSocket connections use `?token=<ZHUZHYK_TOKEN>`.
 
 ## Compatibility
 
-`LUMPI_TOKEN` is temporarily accepted as an alias. New deployments should use
+`ZHUZHYK_TOKEN` is temporarily accepted as an alias. New deployments should use
 `ZHUZHYK_TOKEN`.

@@ -24,7 +24,7 @@ import numpy as np
 from fastapi import FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel
 
-log = logging.getLogger("lumpi.voice")
+log = logging.getLogger("zhuzhyk.voice")
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
 SR = 16000
@@ -35,7 +35,7 @@ SPEAKER_MODEL = os.getenv("SPEAKER_MODEL", "/opt/models/wespeaker_en_voxceleb_re
 MATCH_THRESHOLD = float(os.getenv("VOICE_MATCH_THRESHOLD", "0.55"))
 # A confidently recognized voice quietly adds the utterance to its print (keeps it current with the TV mic).
 ADAPT_MARGIN = 0.04   # recognized at threshold+0.04: clearly them, the print learns from every such phrase
-MAX_SAMPLES = 80   # the more someone talks to LUMPI, the more of their voice (moods, distances) the print holds
+MAX_SAMPLES = 80   # the more someone talks to ZHUZHYK, the more of their voice (moods, distances) the print holds
 OUTLIER_SIM = 0.5   # an enrolment utterance this unlike the group's mean is someone else
 DATA = Path(os.getenv("VOICE_DATA", "/data"))
 PROFILES = DATA / "voices.json"
@@ -50,7 +50,7 @@ CLIPS = DATA / "clips"
 OWNER_NAME = " ".join(os.getenv("OWNER_NAME", "").split())
 INITIAL_PROMPT = os.getenv("STT_PROMPT", "").strip() or (f"Жужик, {OWNER_NAME}." if OWNER_NAME else "Жужик.")
 # Whisper sometimes echoes the prompt on near-silence: these alone are not speech.
-_PROMPT_ECHOES = {INITIAL_PROMPT.strip(" .,!"), "Жужик", "Вовчик", "Жужик, Вовчик", "Лумпі, Вовчик", "Лумпі"} | (
+_PROMPT_ECHOES = {INITIAL_PROMPT.strip(" .,!"), "Жужик", "Вовчик", "Жужик, Вовчик"} | (
     {OWNER_NAME} if OWNER_NAME else set())
 
 # Things Whisper "hears" in silence or noise (trained on subtitled video).

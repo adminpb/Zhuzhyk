@@ -69,7 +69,7 @@ export class LipSync {
     this.base = null;
   }
 
-  /** Exact letter timings from LUMPI's own voice (ms from the start of the audio); may arrive before start(). */
+  /** Exact letter timings from ZHUZHYK's own voice (ms from the start of the audio); may arrive before start(). */
   timed(chars, starts, ends) {
     if (!this.timing) this.timing = [];
     const n = Math.min(chars.length, starts.length, ends.length);

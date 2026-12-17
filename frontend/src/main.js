@@ -1,12 +1,12 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { LumpiHead } from './avatar/head.js';
+import { ZhuzhykHead } from './avatar/head.js';
 import { FaceController, GESTURE_NAMES } from './animation/controller.js';
 import { LipSync } from './animation/lipsync.js';
 import { Stage } from './animation/stage.js';
 import { Director, ALL_ACTS, randomEntrance } from './animation/acts.js';
 import { Effects } from './avatar/effects.js';
 import { EMOTION_NAMES } from './expressions/presets.js';
-import { LumpiClient } from './network/client.js';
+import { ZhuzhykClient } from './network/client.js';
 import { World } from './world.js';
 import { createAlarm } from './alarm.js';
 import { createTimeSync } from './time/sync.js';
@@ -40,7 +40,7 @@ const aspectNow = () => Math.max(0.5, innerWidth / Math.max(1, innerHeight));   
 const camera = new THREE.PerspectiveCamera(34, aspectNow(), 0.1, 100);
 camera.position.set(0, 0.1, 8.2);
 
-const head = new LumpiHead(quality);
+const head = new ZhuzhykHead(quality);
 head.addTo(scene);
 const face = new FaceController();
 const lips = new LipSync();
@@ -72,15 +72,15 @@ const UK = {
   recognizing: 'Розбираю твої слова…',
   thinking: 'Хм, думаю…',
 };
-// Names are names: «Лумпі», «Вовчик» always with a capital letter, whatever the recognizer or the model wrote.
-const NAME_RE = /(^|[^\p{L}'’])(жуж(?:ик|ика|ику|иком|ичок|ичка|ичку|ичком)|zhuzhyk|zhuzhik|лумпі|lumpi|вовч(?:ик|ика|ику|иком|иче|ичок|ичка|ичку))(?=$|[^\p{L}])/giu;
+// Names are names: «Жужик», «Вовчик» always with a capital letter, whatever the recognizer or the model wrote.
+const NAME_RE = /(^|[^\p{L}'’])(жуж(?:ик|ика|ику|иком|ичок|ичка|ичку|ичком)|zhuzhyk|zhuzhik|вовч(?:ик|ика|ику|иком|иче|ичок|ичка|ичку))(?=$|[^\p{L}])/giu;
 const names = (t) => t.replace(NAME_RE, (m, pre, w) => pre + w[0].toUpperCase() + w.slice(1).toLowerCase());
 
 let subTimer = 0;
 // [laughs] [whispers]…: acted out by his voice, never shown
 const TAGS_RE = /\[[a-z ]{1,24}\]\s*/gi;
 
-function subtitle(text, kind = 'lumpi', holdMs = 0) {
+function subtitle(text, kind = 'zhuzhyk', holdMs = 0) {
   const el = $('#subtitle');
   el.textContent = names(text.replace(TAGS_RE, '').replace(/\s{2,}/g, ' ').trim());
   el.className = `subtitle show ${kind}`;
@@ -106,7 +106,7 @@ let speakFallback = 0;
 let lang = cfg.language || 'uk';
 let listenStartedAt = 0;
 let greeted = false;
-let asked = false;          // LUMPI's last reply asked something: he waits for the answer with the mic open
+let asked = false;          // ZHUZHYK's last reply asked something: he waits for the answer with the mic open
 let command = null;         // what he was asked to do himself, done when he finishes speaking
 let pendingReply = null;    // a reply that arrived while the mic was open
 let sleptAt = 0;
@@ -114,7 +114,7 @@ let wokeAfterMin = 0;       // told to the server with the next words: "you were
 let paused = false;
 let alarm = null;            // the alarm clock (alarm.js), made once the wall clock exists
 
-// Listening modes: 'push' (OK / the remote's voice key), 'follow' (a short window right after LUMPI asked a
+// Listening modes: 'push' (OK / the remote's voice key), 'follow' (a short window right after ZHUZHYK asked a
 // question), 'wake' (asleep: the PC mic waits for any voice). follow/wake need the PC speech recognizer.
 let listenMode = null;
 let wakeTimer = 0, wakeFails = 0;
@@ -165,7 +165,7 @@ function touch(fromMic = false) {
   director.activity();
 }
 
-// What LUMPI does on his own: arrivals, antics when bored, flashbacks, falling asleep (see acts.js).
+// What ZHUZHYK does on his own: arrivals, antics when bored, flashbacks, falling asleep (see acts.js).
 const director = new Director({
   st: stage, face, head, fx: effects,
   aspect: () => camera.aspect,
@@ -212,7 +212,7 @@ function startListening() {
   native.listen(lang);   // takes over a hands-free mic that is already open
 }
 
-/** LUMPI asked something: keep the mic open a few seconds so the answer needs no button. */
+/** ZHUZHYK asked something: keep the mic open a few seconds so the answer needs no button. */
 function startFollow() {
   if (!asked || state !== 'idle' || listenMode || !handsFree() || paused) return;
   asked = false;
@@ -238,8 +238,6 @@ function speakable(text, language) {
   return text
     .replace(/\bZ\s*H\s*U\s*Z\s*H\s*[YI]\s*K\b/gi, uk ? 'Жужик' : 'Zhuzhyk')
     .replace(/ЖУЖИК/g, 'Жужик')
-    .replace(/\bL\s*U\s*M\s*P\s*I\b/gi, uk ? 'Лумпі' : 'Lumpi')
-    .replace(/ЛУМПІ/g, 'Лумпі')
     .replace(/\bOK\b/g, uk ? 'окей' : 'okay');
 }
 
@@ -248,7 +246,7 @@ function say(text, language, emotion, gesture) {
   if (listenMode && listenMode !== 'push') listenMode = null;   // the TV app closes a hands-free mic while he talks
   if (emotion) face.setEmotion(emotion, 2 + text.length * 0.065);   // the feeling lasts the whole answer
   if (gesture && gesture !== 'none') face.gesture(gesture);
-  subtitle(text, 'lumpi');
+  subtitle(text, 'zhuzhyk');
   spokenText = speakable(text, language || lang);
   lips.stop();   // letter timings of the new phrase may come before it starts
   native.speak(spokenText, language || lang, speakingId);
@@ -328,8 +326,8 @@ native.on('stt.processing', () => {
   subtitle(UK.recognizing, 'hint'); face.gesture('look_up');
 });
 // asleep he wakes up only when called by name: the family may go on talking in the room
-// his name wakes him: Жужик (also misheard as Жужік/Жучик), and the old Лумпі for a while
-const CALLED = /жу+[жч][иіеєы]+к|zhuzh|л[уюо]мп[іи]|lumpi/i;
+// his name wakes him: Жужик (also misheard as Жужік/Жучик)
+const CALLED = /жу+[жч][иіеєы]+к|zhuzh/i;
 native.on('stt.result', ({ text, utterance_id, speaker }) => {
   face.voice = 0;
   const mode = listenMode;
@@ -420,7 +418,7 @@ if (updateWaiting) { native.ackUpdate(); offerUpdate(); }
 // ---------------------------------------------------------------- server
 function makeClient() {
   if (cfg.demo) { status('демо', 'wait'); return { connected: false, close() {}, sendText() {} }; }
-  const c = new LumpiClient(cfg.wsUrl, cfg.token);
+  const c = new ZhuzhykClient(cfg.wsUrl, cfg.token);
   c.on('status', ({ state: s }) => {
     if (s === 'online') {
       status('онлайн', 'ok');
@@ -430,7 +428,7 @@ function makeClient() {
       status('токен?', 'bad'); setState('error'); subtitle(UK.unauthorized, 'hint');
     } else if (s === 'offline') {
       status('офлайн', 'bad');
-      // the status pill says it; LUMPI himself just looks worried for a moment and lives on
+      // the status pill says it; ZHUZHYK himself just looks worried for a moment and lives on
       if (state === 'thinking') { setState('idle'); subtitle(UK.offline, 'hint', 6000); }
       if (state === 'idle') face.setEmotion('concerned', 3);
     } else status('…', 'wait');
@@ -500,7 +498,7 @@ function frame(now) {
   director.update(dt, state);
   stage.update(dt);
   face.gazeOverride = stage.gaze();
-  const ts = stage.timeScale;               // bullet time slows LUMPI, not the stage
+  const ts = stage.timeScale;               // bullet time slows ZHUZHYK, not the stage
   const v = face.update(dt * ts);
   head.apply(v, face.fx, dt * ts, stage);
   effects.update(dt, head, state === 'sleeping', camera.aspect);
@@ -543,7 +541,7 @@ function watchdog(now) {
   } else if (state === 'error' && age > 20000 && client.connected) setState('idle');
 }
 
-// ---------------------------------------------------------------- boot: LUMPI arrives (a different way each time)
+// ---------------------------------------------------------------- boot: ZHUZHYK arrives (a different way each time)
 setState('idle');
 stage.set({ scale: 0 });
 // compile every shader now (the screen is still empty) instead of freezing the first time an effect shows
@@ -593,14 +591,14 @@ if (cfg.debug) {
   row('система', ['говорити', 'налаштування'], (q) => (q === 'говорити' ? startListening() : native.openSettings()));
 }
 
-// test hook (adb/CDP or the browser console): lumpi.act('matrix'), lumpi.fps()
-window.lumpi = {
+// test hook (adb/CDP or the browser console): zhuzhyk.act('matrix'), zhuzhyk.fps()
+window.zhuzhyk = {
   act: (name) => { director.reset(); stage.run(ALL_ACTS[name](director.c)); return Object.keys(ALL_ACTS); },
   fps: () => lastFps,
   sleep: () => { director.reset(); stage.cancel(); setState('sleeping'); },
   state: () => ({ state, listenMode, asked }),
   world,
-  alarm,                       // lumpi.alarm.ringNow(), .state(), .preview('07:30'), .stop()
-  timeSync,                    // lumpi.timeSync.burst(), .last()
+  alarm,                       // zhuzhyk.alarm.ringNow(), .state(), .preview('07:30'), .stop()
+  timeSync,                    // zhuzhyk.timeSync.burst(), .last()
   update: { check: native.checkUpdate, install: native.installUpdate, pending: native.pendingUpdate },
 };

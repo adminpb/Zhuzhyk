@@ -1,11 +1,11 @@
-package com.lumpi.tv
+package com.zhuzhyk.tv
 
 import android.content.Context
 import org.json.JSONObject
 
 /** Local settings of the TV client (readme §12.4). */
 class Prefs(context: Context) {
-    private val sp = context.getSharedPreferences("lumpi", Context.MODE_PRIVATE)
+    private val sp = context.getSharedPreferences("zhuzhyk", Context.MODE_PRIVATE)
 
     var host: String
         get() = sp.getString(KEY_HOST, DEFAULT_HOST) ?: DEFAULT_HOST
@@ -35,7 +35,7 @@ class Prefs(context: Context) {
         get() = sp.getString(KEY_MIC_MODE, "pc_stt") ?: "pc_stt"
         set(v) = sp.edit().putString(KEY_MIC_MODE, v).apply()
 
-    /** LUMPI talks slower or faster when asked (0.7-1.4). */
+    /** ZHUZHYK talks slower or faster when asked (0.7-1.4). */
     var speechRate: Float
         get() = sp.getFloat(KEY_SPEECH_RATE, 1.0f)
         set(v) = sp.edit().putFloat(KEY_SPEECH_RATE, v.coerceIn(0.7f, 1.4f)).apply()

@@ -1,11 +1,11 @@
-// WebSocket client for the LUMPI server: v1 envelopes, auto-reconnect with backoff, keepalive.
+// WebSocket client for the ZHUZHYK server: v1 envelopes, auto-reconnect with backoff, keepalive.
 
-export class LumpiClient extends EventTarget {
+export class ZhuzhykClient extends EventTarget {
   constructor(wsUrl, token) {
     super();
     this.wsUrl = wsUrl;
     this.token = token;
-    this.sessionId = localStorage.getItem('lumpi.session') || '';
+    this.sessionId = localStorage.getItem('zhuzhyk.session') || '';
     this.backoff = 1000;
     this.seq = 0;
     this.closedByUs = false;
@@ -35,7 +35,7 @@ export class LumpiClient extends EventTarget {
       try { msg = JSON.parse(e.data); } catch { return; }
       if (msg.type === 'session.ready') {
         this.sessionId = msg.payload.session_id;
-        localStorage.setItem('lumpi.session', this.sessionId);
+        localStorage.setItem('zhuzhyk.session', this.sessionId);
       }
       this.emit(msg.type, msg.payload, msg.id);
     };

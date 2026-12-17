@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 
 import httpx
 
-log = logging.getLogger("lumpi.voice")
+log = logging.getLogger("zhuzhyk.voice")
 
 
 class VoiceUnavailable(Exception):
@@ -31,7 +31,7 @@ class WhoSpeaks:
     pending_name: str | None = None   # the name it gave, if any
     just_enrolled: str | None = None  # a voice that was tied to a name right now
     maybe: str | None = None          # not recognized for sure, but closest to this known voice
-    facts: list[str] = field(default_factory=list)   # what LUMPI remembers about the (recognized) speaker
+    facts: list[str] = field(default_factory=list)   # what ZHUZHYK remembers about the (recognized) speaker
     name_conflict: str | None = None  # the unfamiliar voice gave a name that belongs to another voice
     last_seen: str = ""               # "вчора", "3 год тому": set when they have not talked for a while
     recent: list[str] = field(default_factory=list)  # how that last talk ended
