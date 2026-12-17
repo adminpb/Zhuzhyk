@@ -2,10 +2,7 @@
 
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/zhuzhyk-hero.svg">
-  <img alt="Zhuzhyk - a warm jelly-like bumblebee companion" src="docs/assets/zhuzhyk-hero.svg" width="760">
-</picture>
+<img alt="Жужик — офіційна емблема" src="docs/assets/zhuzhyk-logo.png" width="420">
 
 ### A warm, bilingual AI companion for Android TV
 
@@ -41,10 +38,6 @@
 | 🎤 **Розпізнавання голосів** | Whisper та локальні голосові відбитки допомагають розрізняти домочадців |
 | 🏠 **Розумний дім** | Готує інтеграцію з Home Assistant та локальні сценарії |
 | 🔄 **Автооновлення** | PC оновлює Docker-сервіси, а Android TV пропонує новий APK |
-
-<div align="center">
-  <img alt="Zhuzhyk avatar concept" src="docs/assets/zhuzhyk-avatar.svg" width="320">
-</div>
 
 ### 🧰 Технології
 
@@ -104,7 +97,7 @@ flowchart LR
 - **Multilingual:** Ukrainian, English, German, and Polish are supported across the voice pipeline.
 - **Local orchestration:** Docker services run on a Windows PC with GPU acceleration.
 - **Android TV native shell:** Kotlin, WebView, hardware audio, microphone, updates, launcher, and settings.
-- **Warm visual language:** golden rim light, soft matcap shading, seasonal backgrounds, slow fireflies, and juicy motion.
+- **Warm visual language:** golden rim light, soft matcap shading, seasonal backgrounds, slow fireflies, and lively motion.
 - **Resilient fallback:** built-in Google TTS remains available if the PC or ElevenLabs is unavailable.
 - **Automatic updates:** Docker images and Android APK releases keep the TV system current.
 
@@ -162,11 +155,11 @@ Zhuzhyk/
 
 Zhuzhyk uses:
 
-- a round jelly-like body;
-- a soft golden matcap highlight;
+- a warm yellow bumblebee head;
+- soft brown and yellow striped legs and body;
 - a dense up-swept hairstyle;
 - warm firefly-like particles;
-- suspended jelly droplets;
+- translucent fairy wings;
 - expressive eyes and a playful smile;
 - `30 fps` motion tuned for Mali-470 / WebView.
 
