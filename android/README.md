@@ -17,7 +17,7 @@ cd android
 ## Встановлення на TV
 
 ```bash
-adb connect 192.168.1.60:5555
+adb connect <TV-LAN-IP>:5555
 adb -s <TV-LAN-IP>:5555 install -r app/build/outputs/apk/debug/app-debug.apk
 adb -s <TV-LAN-IP>:5555 shell am start -n com.lumpi.tv/.MainActivity
 ```
