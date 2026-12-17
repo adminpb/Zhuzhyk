@@ -1,0 +1,89 @@
+// WebSocket client for the LUMPI server: v1 envelopes, auto-reconnect with backoff, keepalive.
+
+export class LumpiClient extends EventTarget {
+  constructor(wsUrl, token) {
+    super();
+    this.wsUrl = wsUrl;
+    this.token = token;
+    this.sessionId = localStorage.getItem('lumpi.session') || '';
+    this.backoff = 1000;
+    this.seq = 0;
+    this.closedByUs = false;
+    this.connected = false;
+    this.retry = 0;
+  }
+
+  connect() {
+    if (this.closedByUs) return;   // closed for good (settings changed): a pending retry must not revive it
+    clearTimeout(this.retry);
+    const url = new URL(this.wsUrl);
+    url.searchParams.set('token', this.token);
+    if (this.sessionId) url.searchParams.set('session_id', this.sessionId);
+    let ws;
+    try { ws = new WebSocket(url.toString()); } catch (e) { this.emit('status', { state: 'error', detail: 'bad url' }); return; }
+    this.ws = ws;
+    this.emit('status', { state: 'connecting' });
+    ws.onopen = () => {
+      this.connected = true;
+      this.backoff = 1000;
+      this.emit('status', { state: 'online' });
+      clearInterval(this.ping);
+      this.ping = setInterval(() => this.send('ping'), 20000);
+    };
+    ws.onmessage = (e) => {
+      let msg;
+      try { msg = JSON.parse(e.data); } catch { return; }
+      if (msg.type === 'session.ready') {
+        this.sessionId = msg.payload.session_id;
+        localStorage.setItem('lumpi.session', this.sessionId);
+      }
+      this.emit(msg.type, msg.payload, msg.id);
+    };
+    ws.onclose = (e) => {
+      if (this.ws !== ws) return;    // an old socket closing late
+      this.connected = false;
+      clearInterval(this.ping);
+      if (this.closedByUs) return;   // we closed it: nobody needs to hear about it
+      if (e.code === 4401) { this.emit('status', { state: 'unauthorized' }); return; }
+      this.emit('status', { state: 'offline' });
+      this.retry = setTimeout(() => this.connect(), this.backoff);
+      this.backoff = Math.min(this.backoff * 1.8, 30000);
+    };
+    ws.onerror = () => {};   // onclose follows and handles it
+  }
+
+  close() {
+    this.closedByUs = true;
+    clearInterval(this.ping);
+    clearTimeout(this.retry);
+    if (this.ws) this.ws.close();
+  }
+
+  /** The TV woke up / the network is back: try now instead of waiting out a long backoff. */
+  wake() {
+    if (this.closedByUs || this.connected) return;
+    this.backoff = 1000;
+    if (this.ws && this.ws.readyState === WebSocket.CONNECTING) return;
+    this.connect();
+  }
+
+  send(type, payload = {}) {
+    if (!this.connected) return null;
+    const id = `${type}-${++this.seq}`;
+    this.ws.send(JSON.stringify({ v: 1, type, id, payload }));
+    return id;
+  }
+
+  /** extra: { language?, utterance_id? } (utterance_id comes from the PC speech recognizer: whose voice it was) */
+  sendText(text, extra = {}) {
+    const payload = { text };
+    for (const [k, v] of Object.entries(extra || {})) if (v) payload[k] = v;
+    return this.send('user.text', payload);
+  }
+
+  emit(type, payload, id) {
+    this.dispatchEvent(new CustomEvent(type, { detail: { payload, id } }));
+  }
+
+  on(type, fn) { this.addEventListener(type, (e) => fn(e.detail.payload, e.detail.id)); }
+}

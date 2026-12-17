@@ -1,0 +1,564 @@
+"""Жужик / Zhuzhyk AI Server: REST + WebSocket gateway between the TV and Claude."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+import time
+from contextlib import asynccontextmanager
+from datetime import datetime
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, ValidationError
+
+from .ai.brain import Brain, ClaudeBrain
+from .ai.persona import CREATOR, CREATOR_ALIASES, CREATOR_PREFIXES, is_creator
+from .alarm import Alarm
+from .config import Settings, get_settings
+from .contract import (
+    API_VERSION,
+    AvatarState,
+    ChatRequest,
+    ChatResponse,
+    Command,
+    Emotion,
+    Envelope,
+    fallback_reply,
+)
+from .security import require_token, token_ok
+from .sessions import Session, SessionStore
+from .memory import PeopleMemory
+from .voice import Utterance, Voice, VoiceUnavailable, WhoSpeaks
+from .tts import Speech, TtsUnavailable
+from .usage import Spend, note as spend_note
+from .ntp import RETRY_SECONDS as NTP_RETRY_SECONDS, Ntp
+from .weather import RETRY_SECONDS as WEATHER_RETRY_SECONDS, Weather
+from .updates import Updates
+from .version import APP_VERSION, APP_VERSION_CODE
+
+log = logging.getLogger("lumpi")
+
+_TOKEN_IN_URL = re.compile(r"(token=)[^&\s\"']+")
+_NAME_JUNK = re.compile(r"[\[\]{}<>\"«»()\r\n\t]")
+
+
+class RedactTokenFilter(logging.Filter):
+    """The WebSocket carries the token in its query string; keep it out of uvicorn's logs."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        msg = record.getMessage()
+        if "token=" in msg:
+            record.msg = _TOKEN_IN_URL.sub(r"\1***", msg)
+            record.args = ()
+        return True
+
+
+for _name in ("uvicorn.access", "uvicorn.error"):
+    logging.getLogger(_name).addFilter(RedactTokenFilter())
+STARTED = time.time()
+
+
+# Questions about money / limits / balance: only then the costs go into his context.
+COSTS = re.compile(r"витрат|витрачен|кошту|грош|кредит|баланс|ліміт|лiмiт|токен|рахун|тариф|підписк|оплат|платим|"
+                   r"скільки .*(з.?їв|спожив|використ|лишил|залишил)|elevenlabs|ілевен|anthropic|антропік|usage", re.I)
+
+
+class AlarmRequest(BaseModel):
+    time: str = Field(min_length=1, max_length=16)
+    message: str = Field(default="", max_length=400)
+    who: str = Field(default="", max_length=40)
+
+
+class SpeakRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+    lang: str = "uk"
+    speed: float = 1.0
+
+
+def create_app(settings: Settings | None = None, brain: Brain | None = None,
+               updates: Updates | None = None) -> FastAPI:
+    settings = settings or get_settings()
+    logging.basicConfig(level=settings.log_level, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        app.state.spend = Spend(str(Path(settings.memory_path).parent / "usage.json") if settings.memory_path else "")
+        app.state.ntp = Ntp(settings)  # exact time: every clock the server hands out goes through ntp.now_ms()
+        app.state.weather = Weather(settings, clock=app.state.ntp.now_ms)
+        app.state.geo = app.state.weather.geo   # where home is: found by IP geolocation unless pinned in config
+        app.state.alarm = Alarm(settings, clock=app.state.ntp.now_ms)
+        app.state.sockets = set()      # open TV connections: server-initiated news (weather, alarm) goes to all
+        app.state.brain = brain or ClaudeBrain(settings, spend=app.state.spend,
+                                               weather=lambda: app.state.weather.context_line(),
+                                               alarm=lambda: app.state.alarm.context_line(),
+                                               clock=app.state.ntp.now_ms,
+                                               home=lambda: app.state.geo.place.city if app.state.weather.enabled
+                                               else "")
+        app.state.sessions = SessionStore(settings.history_turns, settings.session_ttl_seconds, settings.default_language)
+        app.state.voice = Voice(settings.voice_url, owner)
+        app.state.memory = PeopleMemory(settings.memory_path)
+        app.state.speech = Speech(settings)
+        app.state.updates = updates or Updates(settings)   # newest GitHub release, asked lazily by the TV
+        log.info("Zhuzhyk %s", APP_VERSION)
+        log.info("LUMPI server up, model=%s effort=%s voice=%s", settings.claude_model, settings.claude_effort,
+                 settings.voice_url or "off")
+        log.info("voice: %s", f"ElevenLabs {settings.tts_model}" if app.state.speech.enabled else "TV built-in TTS")
+        ntp_task = asyncio.create_task(ntp_loop(app)) if app.state.ntp.enabled else None
+        weather_task = asyncio.create_task(weather_loop(app)) if app.state.weather.enabled else None
+        yield
+        for task in (ntp_task, weather_task):
+            if task:
+                task.cancel()
+        await app.state.voice.close()
+        await app.state.speech.close()
+        await app.state.weather.close()
+        await app.state.updates.close()
+
+    app = FastAPI(title="Жужик / Zhuzhyk AI Server", version=APP_VERSION, lifespan=lifespan)
+    app.dependency_overrides[get_settings] = lambda: settings
+    # The TV page is served from https://appassets.androidplatform.net, so it is cross-origin.
+    # The bearer token, not the origin, is what protects the API.
+    app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+
+    # The home's owner (OWNER_NAME, "" = none): introductions by any of the owner's names go to one voice print.
+    owner = " ".join(settings.owner_name.split())
+    owner = CREATOR if is_creator(owner) else owner
+    owner_aliases = {a.strip().casefold() for a in [owner, *settings.owner_aliases.split(",")] if a.strip()}
+    owner_prefixes: tuple[str, ...] = ()
+    if owner == CREATOR:
+        owner_aliases |= set(CREATOR_ALIASES)
+        owner_prefixes = CREATOR_PREFIXES
+
+    # A voice is tied to a name only after a little conversation: at least this many utterances and seconds.
+    min_voice_utterances, min_voice_speech = 3, 5.0
+
+    def plausible(u: Utterance | None, name: str | None = None, floor: float | None = None) -> bool:
+        """Below the match threshold, but close enough to a known print to be that person."""
+        bar = settings.voice_plausible if floor is None else floor
+        return bool(u and u.best and u.score >= bar and (name is None or u.best == name))
+
+    def clean_name(asked: str) -> str:
+        """Names are data: no brackets, quotes or line breaks, and always with a capital letter."""
+        n = " ".join(_NAME_JUNK.sub(" ", asked or "").split())[:40]
+        return n[:1].upper() + n[1:]
+
+    def is_owner(name: str) -> bool:
+        if not owner:
+            return False
+        low = name.casefold()
+        return low in owner_aliases or bool(owner_prefixes and low.startswith(owner_prefixes))
+
+    def name_for_voice(asked: str, who: WhoSpeaks, u: Utterance | None, s: Session) -> str | None:
+        name = clean_name(asked)
+        if not name:
+            return None
+        target = owner if is_owner(name) else name
+        if target in who.known and not plausible(u, target):
+            # a voice unlike the recorded one claims that name: never mix two people in one print
+            log.warning("unrecognized voice introduced itself as %s (closest %s %.2f): not recording",
+                        target, u.best if u else None, u.score if u else 0.0)
+            s.name_conflict = target
+            return None
+        return target
+
+    def reset_pending(s: Session) -> None:
+        s.pending_voice, s.pending_name, s.pending_facts, s.name_conflict = [], None, [], None
+
+    async def confirm_known(voice: Voice, s: Session, name: str) -> str | None:
+        """A voice that sounds like a known one said who it is: its close-enough utterances improve that print."""
+        uids = [uid for uid, _ in s.pending_voice
+                if plausible(voice.utterance(uid), name, settings.voice_learn_min)]
+        n = await voice.enroll(name, uids) if uids else 0
+        reset_pending(s)
+        if not n:
+            return None
+        log.info("voice of '%s' confirmed by name: +%d utterance(s), %d samples", name, len(uids), n)
+        return name
+
+    def new_voice(voice: Voice, s: Session) -> list[tuple[str, float]]:
+        """The collected utterances that are nobody we know (a far-away Вовчик is not a new person)."""
+        return [(uid, d) for uid, d in s.pending_voice if not plausible(voice.utterance(uid))]
+
+    async def enroll_if_ready(voice: Voice, s: Session) -> str | None:
+        """Tie the collected utterances of an unrecognized voice to its name once there is enough of it."""
+        fresh = new_voice(voice, s)
+        speech = sum(d for _, d in fresh)
+        if not s.pending_name or len(fresh) < min_voice_utterances or speech < min_voice_speech:
+            return None
+        name, uids = s.pending_name, [u for u, _ in fresh]
+        n = await voice.enroll(name, uids)
+        s.pending_voice, s.pending_name = [], None
+        if not n:
+            return None
+        log.info("voice print '%s' created from %d utterances (%.1fs of speech), %d samples", name, len(uids), speech, n)
+        return name
+
+    def acquaintance(voice: Voice, s: Session, who: WhoSpeaks) -> None:
+        fresh = new_voice(voice, s)
+        speech = sum(d for _, d in fresh)
+        who.heard = len(fresh)
+        who.needed = min_voice_utterances if speech >= min_voice_speech else max(min_voice_utterances, who.heard + 1)
+        who.pending_name = s.pending_name
+        who.name_conflict = s.name_conflict
+
+    tz = settings.zone   # TIMEZONE, validated in config (falls back to Europe/Kyiv)
+
+    def clock(request_app: FastAPI) -> str:
+        return datetime.fromtimestamp(request_app.state.ntp.now_ms() / 1000, tz).strftime("%H:%M")
+
+    async def converse(request_app: FastAPI, text: str, session_id: str | None, language: str | None,
+                       utterance_id: str | None = None, situation: str = ""):
+        store: SessionStore = request_app.state.sessions
+        s = store.get_or_create(session_id)
+        async with s.lock:   # one turn at a time per conversation (HTTP and a reconnected WS can overlap)
+            return s, await _turn(request_app, s, text, language, utterance_id, situation)
+
+    async def _turn(request_app: FastAPI, s: Session, text: str, language: str | None,
+                    utterance_id: str | None, situation: str):
+        store: SessionStore = request_app.state.sessions
+        voice: Voice = request_app.state.voice
+        memory: PeopleMemory = request_app.state.memory
+        lang = language or s.language
+        who = await voice.who(utterance_id) if voice.enabled else None
+        u = voice.utterance(utterance_id) if voice.enabled else None
+        now = time.time()
+        if s.pending_voice and now - s.pending_at > settings.pending_ttl_seconds:
+            reset_pending(s)   # the guest went quiet long ago: the next unfamiliar voice may be someone else
+        learn_follow_up = False
+        if who and who.has_voice and not who.name and plausible(u, s.voice_name) \
+                and now - s.voice_at < settings.voice_continuity_seconds:
+            # the person who was just talking keeps talking: count it as them
+            who.name, who.score = u.best, u.score
+            learn_follow_up = u.speech >= 1.5 and u.score >= settings.voice_learn_min
+        elif who and who.has_voice and not who.name and plausible(u):
+            who.maybe = u.best
+        just, s.just_enrolled = s.just_enrolled, None
+        if who and just and (who.name == just or plausible(u, just)):
+            who.name = who.just_enrolled = just   # the voice remembered after the last reply speaks again
+        if who and who.name:
+            s.voice_name, s.voice_at = who.name, now
+        stranger = bool(who and who.has_voice and not who.name)
+        enrolled_now = None
+        if stranger:
+            s.pending_voice = (s.pending_voice + [(utterance_id, u.speech if u else 0.0)])[-12:]
+            s.pending_at = now
+            enrolled_now = who.just_enrolled = await enroll_if_ready(voice, s)   # the name may already be known
+            acquaintance(voice, s, who)
+            if enrolled_now:
+                s.voice_name, s.voice_at = enrolled_now, now
+                stranger = False
+                who.name = enrolled_now
+
+        person = who.name if who else None
+        if person:
+            who.facts = memory.facts(person)
+            if now - (memory.seen(person) or now) > settings.recall_after_seconds:
+                who.last_seen, who.recent = memory.last_talk(person, now)
+        if COSTS.search(text):
+            # asked what he costs: the real numbers, so he never has to guess
+            await request_app.state.speech.refresh_account()
+            note = spend_note(request_app.state.spend.claude_month(), request_app.state.speech.stats())
+            situation = f"{situation} {note}".strip()
+        reply = await request_app.state.brain.reply(list(s.history), text, lang, who, situation)
+        s.language = reply.language
+        speaker = person or ((f"можливо {who.maybe}" if who.maybe else "незнайомий голос") if who and who.has_voice
+                             else "голос не перевірено")
+        store.append_turn(s, f"[{clock(request_app)}, {speaker}] {text}",
+                          reply.model_dump_json(include={"text", "language", "emotion", "gesture", "speaking_style"}))
+
+        if learn_follow_up and await voice.enroll(person, [utterance_id]):
+            log.info("voice of '%s' learned from a follow-up (score %.2f)", person, u.score)
+        if stranger:
+            name = name_for_voice(reply.remember_voice, who, u, s)
+            if name and name in who.known and plausible(u, name):
+                s.just_enrolled = await confirm_known(voice, s, name)
+            else:
+                if name:
+                    s.pending_name = name
+                s.just_enrolled = await enroll_if_ready(voice, s)     # announced on the next turn
+            enrolled_now = s.just_enrolled
+            if s.just_enrolled:
+                s.voice_name, s.voice_at = s.just_enrolled, time.time()
+
+        # facts go to the person whose voice this is; a stranger's wait until that same voice gets a name
+        learned = [f for f in reply.memory_updates if f and f.strip()]
+        try:
+            if enrolled_now:
+                memory.apply(enrolled_now, s.pending_facts + learned)
+                s.pending_facts = []
+            elif person:
+                if learned:
+                    memory.apply(person, learned)
+            elif stranger and learned:
+                s.pending_facts = (s.pending_facts + learned)[-20:]
+            if person or enrolled_now:
+                memory.remember_exchange(person or enrolled_now, text, reply.text)
+        except Exception:  # noqa: BLE001 - memory must never cost the reply
+            log.exception("memory update failed")
+        await apply_alarm(request_app, reply, person or enrolled_now or "")
+        return reply
+
+    async def apply_alarm(request_app: FastAPI, reply, who: str) -> None:
+        """set_alarm / cancel_alarm from the reply reach the alarm clock and every TV; a set without a usable
+        time is downgraded to none, so the TV does nothing (the spoken text stays)."""
+        alarm: Alarm = request_app.state.alarm
+        try:
+            if reply.command == Command.set_alarm:
+                if not reply.alarm_time:
+                    log.warning("set_alarm without a valid time: ignored")
+                    reply.command = Command.none
+                    return
+                alarm.set(reply.alarm_time, reply.alarm_message, who)
+            elif reply.command == Command.cancel_alarm:
+                alarm.cancel()
+            else:
+                return
+        except Exception:  # noqa: BLE001 - the alarm must never cost the reply
+            log.exception("alarm update failed")
+            reply.command = Command.none
+            return
+        await broadcast(request_app, "alarm.update", alarm.payload())
+
+    async def broadcast(request_app: FastAPI, type_: str, payload: dict) -> None:
+        """Sends one envelope to every open TV connection; a dead or stuck socket is simply skipped."""
+        text = Envelope(type=type_, payload=payload).model_dump_json()
+        for sock in list(request_app.state.sockets):
+            try:
+                await asyncio.wait_for(sock.send_text(text), timeout=5)
+            except Exception:  # noqa: BLE001 - the socket's own handler notices the disconnect and cleans up
+                request_app.state.sockets.discard(sock)
+
+    async def ntp_loop(request_app: FastAPI) -> None:
+        """Exact time now, then every hour; after a failure again in five minutes (the last offset stays)."""
+        ntp: Ntp = request_app.state.ntp
+        while True:
+            try:
+                ok = await ntp.refresh()
+            except Exception:  # noqa: BLE001 - the loop must outlive any surprise
+                log.exception("ntp loop")
+                ok = False
+            await asyncio.sleep(settings.ntp_refresh_seconds if ok else NTP_RETRY_SECONDS)
+
+    async def weather_loop(request_app: FastAPI) -> None:
+        """Fresh weather now, then every hour; after a failure, again in ten minutes (old data stays meanwhile).
+
+        The home's place is looked up first (at start, then daily): the weather is fetched right after it, so
+        a move to another city shows at once."""
+        weather: Weather = request_app.state.weather
+        geo = weather.geo
+        while True:
+            if geo.due():
+                try:
+                    if await geo.refresh():
+                        log.info("home moved to %s: fetching its weather now", geo.place.city)
+                except Exception:  # noqa: BLE001 - the old place stays
+                    log.exception("geo lookup")
+            try:
+                ok = await weather.refresh()
+                if ok:
+                    await broadcast(request_app, "weather.update", weather.payload())
+            except Exception:  # noqa: BLE001 - the loop must outlive any surprise
+                log.exception("weather loop")
+                ok = False
+            await asyncio.sleep(settings.weather_refresh_seconds if ok else WEATHER_RETRY_SECONDS)
+
+    def situation_note(payload: dict) -> str:
+        """What the TV knows about the moment: LUMPI was asleep and this voice woke him."""
+        try:
+            slept = float(payload.get("woke_after_min") or 0)
+        except (TypeError, ValueError):
+            slept = 0
+        if slept > 0:
+            return f"Ти дрімав {round(slept)} хв, і цей голос тебе щойно розбудив (ти ще трохи сонний, але радий)."
+        return ""
+
+    @app.get("/health")
+    async def health():
+        return {"status": "ok", "v": API_VERSION, "version": APP_VERSION, "uptime_s": round(time.time() - STARTED)}
+
+    @app.get("/api/version")
+    async def version():
+        """Public, like /health: the running release (the page's corner label, the PC updater)."""
+        return {"version": APP_VERSION, "versionCode": APP_VERSION_CODE}
+
+    @app.get("/api/update", dependencies=[Depends(require_token)])
+    async def update(request: Request):
+        """The newest release for the TV app's self-update: {version, versionCode, apk_url, sha256, notes}.
+        Offline or GitHub unreachable: the running version (= nothing newer)."""
+        return await request.app.state.updates.latest()
+
+    @app.get("/api/config", dependencies=[Depends(require_token)])
+    async def config(request: Request):
+        return {
+            "v": API_VERSION,
+            "default_language": settings.default_language,
+            "timezone": settings.timezone,
+            "languages": ["uk", "en", "de", "pl"],
+            "states": [s.value for s in AvatarState],
+            "emotions": [e.value for e in Emotion],
+            "features": {"chat": True, "audio": request.app.state.voice.enabled, "memory": True, "smart_home": False,
+                         "tts": request.app.state.speech.enabled},
+            "tts": request.app.state.speech.stats(),
+        }
+
+    @app.post("/api/chat", response_model=ChatResponse, dependencies=[Depends(require_token)])
+    async def chat(body: ChatRequest, request: Request):
+        s, reply = await converse(request.app, body.text.strip(), body.session_id, body.language, body.utterance_id)
+        return ChatResponse(session_id=s.id, reply=reply)
+
+    @app.get("/api/session/{session_id}", dependencies=[Depends(require_token)])
+    async def session(session_id: str, request: Request):
+        s = request.app.state.sessions.get(session_id)
+        if s is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown session")
+        return {"v": API_VERSION, "session_id": s.id, "language": s.language, "turns": len(s.history) // 2}
+
+    @app.post("/api/stt", dependencies=[Depends(require_token)])
+    async def stt(request: Request, lang: str = ""):
+        """The TV posts one recorded utterance (WAV, 16 kHz mono); returns text + whose voice it was."""
+        wav = await request.body()
+        if not wav:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "empty audio")
+        if len(wav) > 2_000_000:
+            raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "audio too long")
+        try:
+            return await request.app.state.voice.transcribe(wav, lang or settings.default_language)
+        except VoiceUnavailable as e:
+            log.warning("stt unavailable: %s", e)
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "voice service unavailable") from e
+
+    @app.post("/api/speak", dependencies=[Depends(require_token)])
+    async def speak(body: SpeakRequest, request: Request):
+        """LUMPI's voice, streamed while it is generated (frame format in app/tts.py). 503 = use the TV's own voice."""
+        try:
+            frames = await request.app.state.speech.speak(body.text, body.lang, body.speed)
+        except TtsUnavailable as e:
+            log.info("speak: TV voice instead (%s)", e)
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "tts unavailable") from e
+        return StreamingResponse(frames, media_type="application/x-lumpi-speech",
+                                 headers={"X-Lumpi-Pitch": f"{request.app.state.speech.pitch:.3f}"})
+
+    @app.get("/api/usage", dependencies=[Depends(require_token)])
+    async def usage(request: Request):
+        await request.app.state.speech.refresh_account()
+        return {"claude": request.app.state.spend.claude_month(), "voice": request.app.state.speech.stats()}
+
+    @app.get("/api/weather", dependencies=[Depends(require_token)])
+    async def weather(request: Request):
+        snap = request.app.state.weather.payload()
+        if snap is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "no weather")
+        return snap
+
+    @app.get("/api/alarm", dependencies=[Depends(require_token)])
+    async def alarm_get(request: Request):
+        return request.app.state.alarm.payload()
+
+    @app.post("/api/alarm", dependencies=[Depends(require_token)])
+    async def alarm_set(body: AlarmRequest, request: Request):
+        try:
+            request.app.state.alarm.set(body.time, body.message, body.who)
+        except ValueError as e:
+            raise HTTPException(422, "time must be HH:MM (24-hour)") from e
+        payload = request.app.state.alarm.payload()
+        await broadcast(request.app, "alarm.update", payload)
+        return payload
+
+    @app.delete("/api/alarm", dependencies=[Depends(require_token)])
+    async def alarm_delete(request: Request):
+        request.app.state.alarm.cancel()
+        payload = request.app.state.alarm.payload()
+        await broadcast(request.app, "alarm.update", payload)
+        return payload
+
+    @app.get("/api/time", dependencies=[Depends(require_token)])
+    async def server_time(request: Request):
+        ntp: Ntp = request.app.state.ntp
+        return {"server_time": ntp.now_ms(), "ntp": ntp.status()}
+
+    @app.get("/api/voices", dependencies=[Depends(require_token)])
+    async def voices(request: Request):
+        return {"voices": await request.app.state.voice.known_voices(fresh=True)}
+
+    @app.websocket("/ws")
+    async def ws(websocket: WebSocket):
+        # Browsers cannot set headers on a WebSocket, so the token travels as ?token=.
+        if not token_ok(websocket.query_params.get("token"), settings):
+            await websocket.close(code=4401, reason="invalid token")
+            return
+        await websocket.accept()
+        store: SessionStore = websocket.app.state.sessions
+        s = store.get_or_create(websocket.query_params.get("session_id"))
+
+        async def send(type_: str, payload: dict | None = None, id_: str | None = None):
+            await websocket.send_text(Envelope(type=type_, id=id_, payload=payload or {}).model_dump_json())
+
+        # tz / default_language: the TV shows the home's time zone and the calendar in the home's language
+        await send("session.ready", {"session_id": s.id, "language": s.language, "tz": settings.timezone,
+                                     "default_language": settings.default_language})
+        snap = websocket.app.state.weather.payload()
+        if snap:
+            await send("weather.update", snap)   # the TV paints the sky right away, not in up to an hour
+        await send("alarm.update", websocket.app.state.alarm.payload())   # set or not: the TV mirrors it
+        websocket.app.state.sockets.add(websocket)
+        busy = asyncio.Lock()
+        try:
+            while True:
+                raw = await websocket.receive_text()
+                try:
+                    msg = Envelope.model_validate_json(raw)
+                except ValidationError:
+                    await send("error", {"code": "bad_message", "message": "expected a v1 envelope"})
+                    continue
+
+                if msg.type == "ping":
+                    await send("pong", id_=msg.id)
+                elif msg.type == "time.ping":
+                    # the TV measures the round trip itself and sets its clock to server_time + rtt / 2
+                    await send("time.pong", {"t0": msg.payload.get("t0"), "server_time": websocket.app.state.ntp.now_ms()},
+                               msg.id)
+                elif msg.type == "alarm.done":
+                    alarm: Alarm = websocket.app.state.alarm
+                    if alarm.done(msg.payload.get("at")):
+                        await broadcast(websocket.app, "alarm.update", alarm.payload())
+                    else:
+                        await send("alarm.update", alarm.payload(), msg.id)   # another alarm by now: resync
+                elif msg.type == "user.text":
+                    text = str(msg.payload.get("text", "")).strip()[:4000]
+                    if not text:
+                        await send("error", {"code": "empty_text"}, msg.id)
+                        continue
+                    if busy.locked():
+                        await send("error", {"code": "busy", "message": "still answering the previous turn"}, msg.id)
+                        continue
+                    async with busy:
+                        await send("avatar.state", {"state": "thinking", "emotion": "curious"}, msg.id)
+                        try:
+                            s, reply = await converse(websocket.app, text, s.id, msg.payload.get("language"),
+                                                      msg.payload.get("utterance_id"),
+                                                      situation_note(msg.payload))
+                        except Exception:  # noqa: BLE001 - one bad turn must not drop the connection
+                            log.exception("turn failed")
+                            reply = fallback_reply(s.language)
+                        await send("assistant.response", reply.model_dump(mode="json"), msg.id)
+                else:
+                    await send("error", {"code": "unknown_type", "message": msg.type}, msg.id)
+        except WebSocketDisconnect:
+            pass
+        finally:
+            websocket.app.state.sockets.discard(websocket)
+
+    frontend = Path(settings.frontend_dir)
+    if not frontend.is_absolute():
+        frontend = (Path(__file__).resolve().parent.parent / frontend).resolve()
+    if settings.serve_frontend and frontend.is_dir():
+        # Browser preview of the TV page: http://<pc>:8000/?token=...
+        app.mount("/", StaticFiles(directory=frontend, html=True), name="frontend")
+
+    return app
+# Run with: uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000

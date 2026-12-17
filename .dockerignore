@@ -1,0 +1,8 @@
+backend/.venv
+**/__pycache__
+**/.pytest_cache
+android/
+.git
+*.zip
+mi-tv-ai-companion-android-starter/
+.env

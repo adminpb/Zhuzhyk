@@ -1,0 +1,8 @@
+fastapi>=0.115
+uvicorn>=0.32
+faster-whisper>=1.2
+sherpa-onnx>=1.12
+numpy>=1.26
+# CUDA 12 runtime libraries for CTranslate2 (no system CUDA install needed; the driver comes from the host)
+nvidia-cublas-cu12
+nvidia-cudnn-cu12==9.*

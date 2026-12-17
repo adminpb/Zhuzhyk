@@ -1,0 +1,606 @@
+import * as THREE from '../vendor/three.module.min.js';
+import { LumpiHead } from './avatar/head.js';
+import { FaceController, GESTURE_NAMES } from './animation/controller.js';
+import { LipSync } from './animation/lipsync.js';
+import { Stage } from './animation/stage.js';
+import { Director, ALL_ACTS, randomEntrance } from './animation/acts.js';
+import { Effects } from './avatar/effects.js';
+import { EMOTION_NAMES } from './expressions/presets.js';
+import { LumpiClient } from './network/client.js';
+import { World } from './world.js';
+import { createAlarm } from './alarm.js';
+import { createTimeSync } from './time/sync.js';
+import { setTimeZone, setDateLanguage } from './time/kyiv.js';
+import * as native from './native/bridge.js';
+
+// ---------------------------------------------------------------- config & quality
+let cfg = native.getConfig();
+const $ = (s) => document.querySelector(s);
+document.body.classList.toggle('debug', !!cfg.debug);
+document.body.classList.toggle('no-subs', cfg.subtitles === false);
+
+// Quality never lowers sharpness first: particles go before pixels.
+const PROFILES = {
+  low:    { name: 'low',    pixelRatio: 1.0,  segments: 32, particles: 50,  antialias: false },
+  medium: { name: 'medium', pixelRatio: 1.0,  segments: 40, particles: 120, antialias: false },
+  high:   { name: 'high',   pixelRatio: Math.min(devicePixelRatio, 1.5), segments: 56, particles: 200, antialias: true },
+};
+const auto = cfg.quality === 'auto' || !PROFILES[cfg.quality];
+let quality = PROFILES[auto ? (native.isNative ? 'medium' : 'high') : cfg.quality];
+
+// ---------------------------------------------------------------- scene
+const canvas = $('#scene');
+// Opaque canvas: cheaper to composite on the TV and additive glows stay clean.
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: quality.antialias, alpha: false, powerPreference: 'high-performance' });
+renderer.setPixelRatio(quality.pixelRatio);
+renderer.setSize(innerWidth, innerHeight);
+renderer.setClearColor(0x141228, 1);
+const scene = new THREE.Scene();
+const aspectNow = () => Math.max(0.5, innerWidth / Math.max(1, innerHeight));   // a 0-height WebView at boot must not give NaN
+const camera = new THREE.PerspectiveCamera(34, aspectNow(), 0.1, 100);
+camera.position.set(0, 0.1, 8.2);
+
+const head = new LumpiHead(quality);
+head.addTo(scene);
+const face = new FaceController();
+const lips = new LipSync();
+face.onEmotionPop = (e) => {
+  if (e === 'happy' || e === 'surprised' || e === 'playful' || e === 'excited' || e === 'love') head.sparkle(e === 'surprised' || e === 'excited' ? 1.2 : 0.8);
+};
+const effects = new Effects(quality);
+effects.addTo(scene);
+const stage = new Stage();
+// an act cut short (someone spoke) lets the tuft go back to its messy self
+stage.onInterrupt = () => head.resetTuft();
+
+addEventListener('resize', () => {
+  camera.aspect = aspectNow();
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+// ---------------------------------------------------------------- UI helpers
+const UK = {
+  hello: 'Я домовичок Жужик, привіт!',
+  offline: 'Ой, я не бачу свого ПК. Чекаю на зв\'язок…',
+  unauthorized: 'ПК мене не впізнає: перевір токен у налаштуваннях.',
+  noMic: 'Не чую мікрофона. Спробуй ще раз або перевір налаштування.',
+  notHeard: 'Я нічого не розчув. Натисни OK і говори трохи голосніше.',
+  pcDown: 'Мій ПК не відповідає… Спробую ще раз за хвилинку.',
+  tooLong: 'Щось я задумався надовго… Спитаєш ще раз?',
+  listening: 'Слухаю…',
+  recognizing: 'Розбираю твої слова…',
+  thinking: 'Хм, думаю…',
+};
+// Names are names: «Лумпі», «Вовчик» always with a capital letter, whatever the recognizer or the model wrote.
+const NAME_RE = /(^|[^\p{L}'’])(жуж(?:ик|ика|ику|иком|ичок|ичка|ичку|ичком)|zhuzhyk|zhuzhik|лумпі|lumpi|вовч(?:ик|ика|ику|иком|иче|ичок|ичка|ичку))(?=$|[^\p{L}])/giu;
+const names = (t) => t.replace(NAME_RE, (m, pre, w) => pre + w[0].toUpperCase() + w.slice(1).toLowerCase());
+
+let subTimer = 0;
+// [laughs] [whispers]…: acted out by his voice, never shown
+const TAGS_RE = /\[[a-z ]{1,24}\]\s*/gi;
+
+function subtitle(text, kind = 'lumpi', holdMs = 0) {
+  const el = $('#subtitle');
+  el.textContent = names(text.replace(TAGS_RE, '').replace(/\s{2,}/g, ' ').trim());
+  el.className = `subtitle show ${kind}`;
+  clearTimeout(subTimer);
+  if (holdMs) subTimer = setTimeout(() => el.classList.remove('show'), holdMs);
+}
+function hideSubtitle(afterMs = 1500) {
+  clearTimeout(subTimer);
+  subTimer = setTimeout(() => $('#subtitle').classList.remove('show'), afterMs);
+}
+function status(text, kind) {
+  const el = $('#status');
+  el.querySelector('span').textContent = text;
+  el.dataset.kind = kind;
+}
+
+// ---------------------------------------------------------------- conversation flow
+let state = 'idle';
+let stateAt = performance.now();
+let speakingId = null;
+let spokenText = '';
+let speakFallback = 0;
+let lang = cfg.language || 'uk';
+let listenStartedAt = 0;
+let greeted = false;
+let asked = false;          // LUMPI's last reply asked something: he waits for the answer with the mic open
+let command = null;         // what he was asked to do himself, done when he finishes speaking
+let pendingReply = null;    // a reply that arrived while the mic was open
+let sleptAt = 0;
+let wokeAfterMin = 0;       // told to the server with the next words: "you were dozing, this voice woke you"
+let paused = false;
+let alarm = null;            // the alarm clock (alarm.js), made once the wall clock exists
+
+// Listening modes: 'push' (OK / the remote's voice key), 'follow' (a short window right after LUMPI asked a
+// question), 'wake' (asleep: the PC mic waits for any voice). follow/wake need the PC speech recognizer.
+let listenMode = null;
+let wakeTimer = 0, wakeFails = 0;
+const handsFree = () => cfg.micMode === 'pc_stt' && native.canListenHandsFree() && !cfg.demo;
+
+function setState(s) {
+  if (s !== state) stateAt = performance.now();
+  state = s;
+  face.setState(s);
+  document.body.dataset.state = s;
+  if (cfg.debug) $('#dbg-state').textContent = `${s} / ${face.emotion}`;
+  if (s === 'sleeping') { sleptAt = performance.now(); scheduleWake(800); }
+}
+
+/** Asleep: keep an ear open (PC mic, voice only) so a voice can wake him. */
+function scheduleWake(ms) {
+  clearTimeout(wakeTimer);
+  wakeTimer = setTimeout(() => {
+    if (state !== 'sleeping' || paused || !handsFree() || listenMode) return;
+    listenMode = 'wake';
+    native.listen(lang, 'wake');
+  }, ms);
+}
+
+function wakeUp(quiet = false) {
+  wokeAfterMin = sleptAt ? (performance.now() - sleptAt) / 60000 : 0;
+  setState('idle');
+  face.setEmotion('surprised', 1.5); face.impulse('squash', 2.5); face.gesture('stretch'); head.sweep();
+  setTimeout(() => { if (state === 'idle' || state === 'listening') face.setEmotion('sleepy', 2.5); }, 1600);
+  // a winter morning? a caring word about the weather (once a day, only when today is notable)
+  if (!quiet && world.checkMorning()) setTimeout(() => world.offerMorning(), 2800);
+}
+
+/** The alarm rings: up he gets (no greeting, no weather yet: his wake-up phrase comes first). */
+function alarmWake() {
+  if (listenMode === 'wake') { listenMode = null; native.stopListening(); }
+  clearTimeout(wakeTimer);
+  if (state === 'sleeping') wakeUp(true);
+  director.activity();
+}
+
+/** Someone pressed a button: wake up / come back. fromMic: the mic is being opened right now (keep it). */
+function touch(fromMic = false) {
+  if (listenMode === 'wake' && !fromMic) { listenMode = null; native.stopListening(); }
+  if (state === 'sleeping') wakeUp();
+  if (!greeted && greetPending) greet();
+  if (alarm) alarm.interaction(fromMic ? 'voice' : 'key');   // a ringing alarm: they are up
+  director.activity();
+}
+
+// What LUMPI does on his own: arrivals, antics when bored, flashbacks, falling asleep (see acts.js).
+const director = new Director({
+  st: stage, face, head, fx: effects,
+  aspect: () => camera.aspect,
+  setState,
+  think: (text, ms = 3000) => { if (state === 'idle') subtitle(text, 'hint', ms); },
+  mumble: (text) => { if (state === 'sleeping') subtitle(text, 'hint', 2800); },
+  state: () => state,
+  wakeHint: () => (handsFree() ? 'Добраніч… Поклич мене на ім\'я — і я прокинусь.' : 'Добраніч… Натисни OK, щоб розбудити.'),
+});
+
+// The world outside: real Kyiv time, the Uzhhorod weather and season in the scene, the clock and the calendar.
+const world = new World({
+  scene, effects, head, face, stage,
+  think: (text, ms = 3000) => { if (state === 'idle') subtitle(text, 'hint', ms); },
+  say: (text, language, emotion, gesture) => say(text, language, emotion, gesture),
+  canTalk: () => state === 'idle' && director.live && !paused && !listenMode,
+  sleepNow: () => director.sleepNow(),
+});
+
+// The alarm clock: a tag under the wall clock, the chime, the TV volume to 15 and his wake-up phrase.
+alarm = createAlarm({
+  THREE, clockGroup: world.clock.group, effects, native, face, head,
+  send: (type, payload) => client.send?.(type, payload),
+  say: (text, language, emotion, gesture) => say(text, language, emotion, gesture),
+  wake: alarmWake,
+  paused: () => paused,
+  morning: () => world.checkMorning(),
+  log: (level, msg) => native.log(level, msg),
+});
+// NTP time from the PC, to a few ms: a time.ping burst on connect and every 10 minutes (time/sync.js).
+const timeSync = createTimeSync(() => client, (level, msg) => native.log(level, msg));
+
+function startListening() {
+  touch(true);
+  if (cfg.micMode === 'off' || !native.canListen()) { subtitle(UK.noMic, 'hint', 4000); return; }
+  clearTimeout(speakFallback); speakingId = null;   // a late TTS start must not flip him to "speaking"
+  native.stopSpeaking();
+  lips.stop();
+  setState('listening');
+  subtitle(UK.listening, 'hint');
+  listenStartedAt = performance.now();
+  native.log('info', `listen requested (${listenMode || 'new'})`);
+  listenMode = 'push';
+  native.listen(lang);   // takes over a hands-free mic that is already open
+}
+
+/** LUMPI asked something: keep the mic open a few seconds so the answer needs no button. */
+function startFollow() {
+  if (!asked || state !== 'idle' || listenMode || !handsFree() || paused) return;
+  asked = false;
+  listenMode = 'follow';
+  native.listen(lang, 'follow');
+}
+
+function sendText(text, utteranceId = null, speaker = null) {
+  if (!text) return;
+  touch(true);
+  pendingReply = null;   // the new words replace an answer nobody heard
+  subtitle(speaker ? `${speaker}: ${text}` : text, 'user');
+  if (!client.connected) { setState('idle'); face.setEmotion('concerned', 3); subtitle(UK.offline, 'hint', 5000); return; }
+  client.sendText(text, { utterance_id: utteranceId, woke_after_min: wokeAfterMin > 0.5 ? Math.round(wokeAfterMin) : 0 });
+  wokeAfterMin = 0;
+  setState('thinking');
+  face.gesture('look_up');
+}
+
+/** What the voice reads (subtitles keep the original): the name as one soft word, not spelled out. */
+function speakable(text, language) {
+  const uk = language === 'uk';
+  return text
+    .replace(/\bZ\s*H\s*U\s*Z\s*H\s*[YI]\s*K\b/gi, uk ? 'Жужик' : 'Zhuzhyk')
+    .replace(/ЖУЖИК/g, 'Жужик')
+    .replace(/\bL\s*U\s*M\s*P\s*I\b/gi, uk ? 'Лумпі' : 'Lumpi')
+    .replace(/ЛУМПІ/g, 'Лумпі')
+    .replace(/\bOK\b/g, uk ? 'окей' : 'okay');
+}
+
+function say(text, language, emotion, gesture) {
+  speakingId = `u${Date.now()}`;
+  if (listenMode && listenMode !== 'push') listenMode = null;   // the TV app closes a hands-free mic while he talks
+  if (emotion) face.setEmotion(emotion, 2 + text.length * 0.065);   // the feeling lasts the whole answer
+  if (gesture && gesture !== 'none') face.gesture(gesture);
+  subtitle(text, 'lumpi');
+  spokenText = speakable(text, language || lang);
+  lips.stop();   // letter timings of the new phrase may come before it starts
+  native.speak(spokenText, language || lang, speakingId);
+  // If the engine never reports a start (no voice at all), animate from an estimate.
+  // His own voice is generated on the PC first: give it a little longer than the TV's built-in one.
+  clearTimeout(speakFallback);
+  speakFallback = setTimeout(speakSilently, native.isNative ? 4500 : 1500);
+}
+
+/** No voice reported: subtitles and an estimated mouth, so he still "talks". */
+function speakSilently() {
+  clearTimeout(speakFallback);
+  if (state === 'speaking' || !speakingId) return;
+  setState('speaking');
+  lips.start(spokenText);
+  const ms = Math.max(1500, spokenText.length * 65);
+  speakFallback = setTimeout(() => finishSpeaking(), ms);
+}
+
+function finishSpeaking() {
+  clearTimeout(speakFallback);
+  lips.stop();
+  face.mouth = null;
+  if (state === 'speaking') setState('idle');
+  hideSubtitle(2500);
+  // a friend keeps looking at you for a moment after speaking (and waits for the answer if he asked)
+  if (!stage.busy) { stage.look = { x: 0, y: 0.03 }; setTimeout(() => { if (!stage.busy) stage.look = null; }, 3000); }
+  if (command) { const cmd = command; command = null; obey(cmd); return; }
+  if (!asked && world.offerMorning()) return;   // after the greeting: the morning weather word, once a day
+  setTimeout(startFollow, 350);   // a short pause: the TV speaker's echo must not open the window
+}
+
+/** Commands are carried out, not just promised (Вовчик's wishes are law). */
+function obey(cmd) {
+  native.log('info', `command ${cmd}`);
+  if (cmd === 'sleep') director.sleepNow();
+  else if (cmd === 'volume_up' || cmd === 'volume_down') { native.adjustVolume(cmd === 'volume_up' ? 1 : -1); face.gesture('nod'); }
+  else if (cmd === 'speak_slower' || cmd === 'speak_faster') { native.changeSpeechRate(cmd === 'speak_slower' ? -0.1 : 0.1); face.gesture('nod'); }
+  else if (cmd === 'calm' || cmd === 'play') { director.setCalm(cmd === 'calm'); face.gesture('nod'); }
+  // the alarm itself comes as alarm.update (the tag under the clock): here just a happy nod
+  else if (cmd === 'set_alarm') { face.gesture('nod'); head.sparkle(0.6); }
+  else if (cmd === 'cancel_alarm') face.gesture('nod');
+  else if (cmd === 'install_update') native.installUpdate();   // the system installer asks to confirm
+}
+
+// native / browser speech events
+native.on('tts.start', ({ id }) => {
+  if (id !== speakingId || state === 'listening') return;
+  clearTimeout(speakFallback);
+  setState('speaking');
+  lips.start(spokenText);
+});
+native.on('tts.align', ({ id, c, s, e }) => {
+  if (id === speakingId && c) lips.timed([...c], s || [], e || []);
+});
+native.on('tts.word', ({ id, start, end }) => {
+  if (id !== speakingId) return;
+  lips.word(start, end);
+  face.wordAccent(1);
+});
+native.on('tts.done', ({ id }) => { if (id === speakingId) finishSpeaking(); });
+native.on('tts.error', ({ id, code }) => {
+  native.log('warn', `tts error ${code}`);
+  if (id === speakingId && state !== 'speaking') speakSilently();   // no voice: talk with subtitles right away
+});
+native.on('stt.ready', () => { if (listenMode === 'push' || listenMode === 'follow') setState('listening'); });
+native.on('stt.level', ({ rms }) => { face.voice = Math.min(1, rms || 0); });
+native.on('stt.partial', ({ text }) => { if (text) subtitle(text, 'user'); });
+native.on('stt.begin', () => {
+  if (listenMode === 'wake' && state === 'sleeping') { wakeFails = 0; face.impulse('squash', 0.8); }   // stirs in his sleep
+  else if (listenMode === 'follow') subtitle(UK.listening, 'hint');
+  if (listenMode === 'push' || listenMode === 'follow') alarm.interaction('speech');
+});
+native.on('stt.processing', () => {
+  face.voice = 0;
+  if (listenMode === 'wake') return;   // asleep: nothing on screen until he knows he was called
+  subtitle(UK.recognizing, 'hint'); face.gesture('look_up');
+});
+// asleep he wakes up only when called by name: the family may go on talking in the room
+// his name wakes him: Жужик (also misheard as Жужік/Жучик), and the old Лумпі for a while
+const CALLED = /жу+[жч][иіеєы]+к|zhuzh|л[уюо]мп[іи]|lumpi/i;
+native.on('stt.result', ({ text, utterance_id, speaker }) => {
+  face.voice = 0;
+  const mode = listenMode;
+  listenMode = null;
+  text = (text || '').trim();
+  if (mode === 'wake' && state === 'sleeping') {
+    if (!CALLED.test(text)) { native.log('info', 'asleep: heard talk, not his name'); scheduleWake(500); return; }
+    wakeUp();
+    director.activity();
+  }
+  if (text) sendText(text, utterance_id || null, (speaker && speaker.name) || null);
+});
+native.on('stt.error', ({ code, message }) => {
+  face.voice = 0;
+  native.log('warn', `stt error ${code} ${message} (${listenMode})`);
+  const mode = listenMode;
+  listenMode = null;
+  if (mode === 'wake') {
+    if (state === 'sleeping') scheduleWake(code === 7 ? 500 : Math.min(60000, 3000 * 2 ** wakeFails++));
+    return;
+  }
+  if (state !== 'listening') return;
+  setState('idle');
+  if (mode === 'follow' && code === 6) { hideSubtitle(0); return; }   // nobody answered: that is fine
+  face.setEmotion('confused', 3);
+  // 6 = no speech heard, 7 = nothing recognized: the mic works, the user was just not heard.
+  const text = code === 6 || code === 7 ? UK.notHeard
+    : code === -401 ? UK.unauthorized : code === -503 || code === -500 ? UK.pcDown : UK.noMic;
+  subtitle(text, 'hint', 4500);
+});
+native.on('remote.voice', () => { if (state !== 'listening' || listenMode !== 'push') startListening(); });
+native.on('stt.end', (p) => {
+  face.voice = 0;
+  const mode = listenMode;
+  if (p && p.unsupported) { listenMode = null; return; }   // no hands-free mic (Google recognizer)
+  if (p && p.closed) { if (state === 'sleeping') scheduleWake(2000); return; }   // closed because he spoke
+  listenMode = null;
+  if (mode === 'wake' && state === 'sleeping') scheduleWake(Math.min(60000, 3000 * 2 ** wakeFails++));
+  if (state === 'listening') { setState('idle'); hideSubtitle(1200); }
+  if (pendingReply && state === 'idle') { const r = pendingReply; pendingReply = null; deliver(r); }
+});
+native.on('lifecycle', ({ state: s }) => {
+  const wasPaused = paused;
+  paused = s === 'pause';
+  if (paused) { listenMode = null; clearTimeout(wakeTimer); return; }
+  if (wasPaused) { last = performance.now(); requestAnimationFrame(frame); }   // one loop only
+  client.wake?.();                     // reconnect right away after the TV wakes up
+  if (state === 'sleeping') scheduleWake(1500);
+});
+native.on('config.changed', () => {
+  cfg = native.getConfig();
+  lang = cfg.language || lang;
+  document.body.classList.toggle('debug', !!cfg.debug);
+  document.body.classList.toggle('no-subs', cfg.subtitles === false);
+  client.close();
+  client = makeClient();
+});
+
+// ---------------------------------------------------------------- version & self-update
+// The corner label: the TV app's own version (bridge); in a browser, the PC's (/api/version). Set once.
+function showVersion(v) { if (v) $('#version').textContent = `v.${v}`; }
+showVersion(native.appVersion());
+if (!native.isNative && !cfg.demo) {
+  fetch(`${cfg.httpUrl}/api/version`).then((r) => r.json()).then((j) => showVersion(j.version)).catch(() => {});
+}
+const justUpdated = native.takeJustUpdated();   // the first start after an update: greet() says so
+let updateWaiting = native.pendingUpdate();     // {version}: downloaded and verified (UpdateChecker.kt)
+let updateTimer = 0;
+/** A new version is ready: he says so at a quiet moment, then the system installer opens (obey). */
+function offerUpdate() {
+  clearTimeout(updateTimer);
+  if (!updateWaiting) return;
+  if (state !== 'idle' || !director.live || !greeted || paused || listenMode || command || stage.busy) {
+    updateTimer = setTimeout(offerUpdate, 20000);   // asleep or busy talking: later (no per-frame checks)
+    return;
+  }
+  const v = updateWaiting.version;
+  updateWaiting = null;
+  command = 'install_update';
+  say(`Я завантажив оновлення ${v}! Зараз відкрию віконце — натисни «Встановити».`, 'uk', 'excited', 'small_wave');
+}
+native.on('update.ready', (u) => { native.ackUpdate(); updateWaiting = u; offerUpdate(); });
+native.on('update.permission', () => {
+  subtitle('Дозволь мені встановлювати оновлення: увімкни дозвіл для Жужика і натисни «Назад».', 'hint', 12000);
+});
+if (updateWaiting) { native.ackUpdate(); offerUpdate(); }
+
+// ---------------------------------------------------------------- server
+function makeClient() {
+  if (cfg.demo) { status('демо', 'wait'); return { connected: false, close() {}, sendText() {} }; }
+  const c = new LumpiClient(cfg.wsUrl, cfg.token);
+  c.on('status', ({ state: s }) => {
+    if (s === 'online') {
+      status('онлайн', 'ok');
+      timeSync.online();
+      if (state === 'error') { setState('idle'); face.setEmotion('happy', 3); }
+    } else if (s === 'unauthorized') {
+      status('токен?', 'bad'); setState('error'); subtitle(UK.unauthorized, 'hint');
+    } else if (s === 'offline') {
+      status('офлайн', 'bad');
+      // the status pill says it; LUMPI himself just looks worried for a moment and lives on
+      if (state === 'thinking') { setState('idle'); subtitle(UK.offline, 'hint', 6000); }
+      if (state === 'idle') face.setEmotion('concerned', 3);
+    } else status('…', 'wait');
+  });
+  c.on('avatar.state', ({ state: s, emotion }) => { if (s === 'thinking') { setState('thinking'); subtitle(UK.thinking, 'hint'); } if (emotion) face.setEmotion(emotion, 3); });
+  c.on('assistant.response', (r) => {
+    if (state === 'listening') { pendingReply = r; return; }   // never speak into an open mic
+    deliver(r);
+  });
+  c.on('session.ready', (p) => { setTimeZone(p.tz); setDateLanguage(p.default_language); });   // home zone & date language
+  c.on('weather.update', (w) => world.onWeather(w));
+  c.on('alarm.update', (a) => alarm.onUpdate(a));
+  c.on('time.pong', (p) => timeSync.pong(p));
+  c.on('error', (p) => {
+    native.log('warn', `server error ${p.code}`);
+    if (state === 'thinking') { setState('idle'); face.setEmotion('confused', 3); hideSubtitle(3000); }
+  });
+  c.connect();
+  return c;
+}
+let client = makeClient();
+
+function deliver(r) {
+  lang = r.language || lang;
+  command = r.command && r.command !== 'none' ? r.command : null;
+  asked = !command && /\?[\s»"')]*$/.test(r.text || '');
+  say(r.text, r.language, r.emotion, r.gesture);
+  director.reply(r.effect, r.emotion);
+}
+
+// ---------------------------------------------------------------- remote control & keyboard
+addEventListener('keydown', (e) => {
+  const inField = e.target && e.target.tagName === 'INPUT';
+  if (inField) { if (e.key === 'Enter') { sendText(e.target.value.trim()); e.target.value = ''; } return; }
+  if (e.target && e.target.tagName === 'BUTTON') return;  // let buttons handle OK
+  if (e.key === 'Enter' || e.key === ' ' || e.key === 'MediaPlayPause') {
+    e.preventDefault();
+    if (e.repeat) return;  // a held OK button must not toggle listening on and off
+    if (state === 'listening' && listenMode === 'push') {
+      // Ignore a second press in the first second: the recognizer is still starting.
+      if (performance.now() - listenStartedAt > 1200) native.stopListening();
+    }
+    else if (state === 'speaking') { asked = false; native.stopSpeaking(); finishSpeaking(); touch(); }
+    else startListening();
+  } else if (cfg.debug && /^[1-9]$/.test(e.key)) {
+    const all = [...EMOTION_NAMES];
+    face.setEmotion(all[(+e.key - 1) % all.length]);
+  } else touch();
+});
+
+// ---------------------------------------------------------------- frame loop + adaptive quality
+let last = performance.now();
+let fpsFrames = 0, fpsTime = 0, slowWindows = 0, fpsLogTick = 0;
+let lastFps = 0;
+
+// The TV renders a steady 30 fps (every other 60 Hz vsync): even motion beats a jittery 26-45.
+const FRAME_MS = native.isNative ? 1000 / 30 : 0;
+function frame(now) {
+  if (paused) return;
+  requestAnimationFrame(frame);
+  if (FRAME_MS && now - last < FRAME_MS - 4) return;
+  const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
+  last = now;
+
+  if (state === 'speaking') face.mouth = lips.sample(now);
+  watchdog(now);
+  director.update(dt, state);
+  stage.update(dt);
+  face.gazeOverride = stage.gaze();
+  const ts = stage.timeScale;               // bullet time slows LUMPI, not the stage
+  const v = face.update(dt * ts);
+  head.apply(v, face.fx, dt * ts, stage);
+  effects.update(dt, head, state === 'sleeping', camera.aspect);
+  world.tick(dt);
+  alarm.frame(dt);
+  renderer.setClearColor(effects.bg, 1);
+  renderer.render(scene, camera);
+
+  // FPS meter; in auto mode step down when the TV can't keep up
+  fpsFrames++; fpsTime += dt;
+  if (fpsTime >= 2) {
+    const fps = fpsFrames / fpsTime;
+    lastFps = Math.round(fps * 10) / 10;
+    if (cfg.debug) {
+      $('#dbg-fps').textContent = `${fps.toFixed(0)} fps · ${quality.name} · ${renderer.domElement.width}×${renderer.domElement.height}`;
+    }
+    // FPS goes to logcat even without the debug panel (every 2 s in debug, every 10 s otherwise)
+    if (native.isNative && (cfg.debug || ++fpsLogTick % 5 === 0)) native.log('info', `fps ${fps.toFixed(1)} quality ${quality.name}`);
+    if (auto && fps < (FRAME_MS ? 26 : 50) && quality.name !== 'low') {
+      if (++slowWindows >= 2) {
+        quality = quality.name === 'high' ? PROFILES.medium : PROFILES.low;
+        renderer.setPixelRatio(quality.pixelRatio);
+        renderer.setSize(innerWidth, innerHeight);
+        head.particles.geometry.setDrawRange(0, quality.particles);
+        native.log('info', `quality -> ${quality.name} (fps ${fps.toFixed(1)})`);
+        slowWindows = 0;
+      }
+    } else slowWindows = 0;
+    fpsFrames = 0; fpsTime = 0;
+  }
+}
+
+/** Nothing may hang: a lost reply or a lost end of recording brings him back to idle. */
+function watchdog(now) {
+  const age = now - stateAt;
+  if (state === 'thinking' && age > 60000) {
+    setState('idle'); face.setEmotion('confused', 3); subtitle(UK.tooLong, 'hint', 4500);
+  } else if (state === 'listening' && age > 30000) {
+    listenMode = null; native.stopListening(); setState('idle'); hideSubtitle(0);
+  } else if (state === 'error' && age > 20000 && client.connected) setState('idle');
+}
+
+// ---------------------------------------------------------------- boot: LUMPI arrives (a different way each time)
+setState('idle');
+stage.set({ scale: 0 });
+// compile every shader now (the screen is still empty) instead of freezing the first time an effect shows
+try { renderer.compile(scene, camera); } catch (e) { native.log('warn', `precompile: ${e.message}`); }
+requestAnimationFrame(frame);
+let greetPending = true;
+function greet() {
+  if (greeted) return;
+  greeted = true; greetPending = false;
+  face.setEmotion('happy', 4);
+  face.gesture('small_wave');
+  head.sparkle(1);
+  if (cfg.token) say(justUpdated ? `Ура! Я оновився до версії ${justUpdated}!` : UK.hello, 'uk', 'happy', 'none');
+  else subtitle(UK.unauthorized, 'hint');
+}
+setTimeout(() => {
+  director.live = true;
+  if (greeted) return;
+  stage.run(randomEntrance(director.c), greet);
+  setTimeout(() => effects.prepare(), 9000);   // the Matrix glyphs, built in a quiet moment
+}, 500);
+
+// ---------------------------------------------------------------- debug panel (expression lab)
+if (cfg.debug) {
+  const info = native.deviceInfo();
+  $('#dbg-dev').textContent = `${info.model || ''} · API ${info.sdk || '-'} · WebView ${info.webview || '-'}`;
+  const row = (title, items, fn) => {
+    const wrap = document.createElement('div');
+    wrap.className = 'dbg-row';
+    wrap.innerHTML = `<b>${title}</b>`;
+    for (const it of items) {
+      const b = document.createElement('button');
+      b.textContent = it;
+      b.onclick = () => fn(it);
+      wrap.appendChild(b);
+    }
+    $('#dbg-lab').appendChild(wrap);
+  };
+  row('емоції', EMOTION_NAMES, (e) => face.setEmotion(e));
+  row('жести', GESTURE_NAMES, (g) => face.gesture(g));
+  row('стани', ['idle', 'listening', 'thinking', 'speaking', 'sleeping', 'error'], (s) => {
+    setState(s);
+    if (s === 'speaking') say('Ой, а я тут! Жужик на зв\'язку, привіт усім!', 'uk', null, null);
+  });
+  row('витівки', Object.keys(ALL_ACTS), (a) => { director.reset(); stage.run(ALL_ACTS[a](director.c)); });
+  row('сон', ['заснути', 'прокинутись'], (q) => (q === 'заснути' ? setState('sleeping') : touch()));
+  row('система', ['говорити', 'налаштування'], (q) => (q === 'говорити' ? startListening() : native.openSettings()));
+}
+
+// test hook (adb/CDP or the browser console): lumpi.act('matrix'), lumpi.fps()
+window.lumpi = {
+  act: (name) => { director.reset(); stage.run(ALL_ACTS[name](director.c)); return Object.keys(ALL_ACTS); },
+  fps: () => lastFps,
+  sleep: () => { director.reset(); stage.cancel(); setState('sleeping'); },
+  state: () => ({ state, listenMode, asked }),
+  world,
+  alarm,                       // lumpi.alarm.ringNow(), .state(), .preview('07:30'), .stop()
+  timeSync,                    // lumpi.timeSync.burst(), .last()
+  update: { check: native.checkUpdate, install: native.installUpdate, pending: native.pendingUpdate },
+};

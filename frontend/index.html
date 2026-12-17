@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Жужик</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-state="sleeping">
+  <canvas id="scene"></canvas>
+  <div class="brand" aria-label="Zhuzhyk">Zhuzhyk</div>
+
+  <div class="credit" aria-label="by Volodymyr Havryliuk">
+    <i class="credit-badge">β</i>
+    <span class="credit-text"><small>by</small><b>Volodymyr Havryliuk</b></span>
+  </div>
+  <div id="version" class="version" aria-label="version"></div>
+  <div id="status" class="status" data-kind="wait"><i></i><span>…</span></div>
+  <div id="sky" class="sky"></div>
+  <div id="subtitle" class="subtitle"></div>
+  <div id="hud" class="hud" aria-hidden="true">
+    <i class="hud-corner tl"></i><i class="hud-corner tr"></i><i class="hud-corner bl"></i><i class="hud-corner br"></i>
+    <b>T-800 · АНАЛІЗ</b>
+    <span>ОБ'ЄКТ: ЦІМБОР</span>
+    <span>ЗАГРОЗА: 0%</span>
+    <span>ОБІЙМИ: ДОЗВОЛЕНО</span>
+    <span>РЕЖИМ: ДОМОВИЧОК</span>
+  </div>
+
+  <aside class="debug-panel">
+    <div id="dbg-fps">– fps</div>
+    <div id="dbg-state">–</div>
+    <div id="dbg-dev"></div>
+    <div id="dbg-lab"></div>
+    <input id="dbg-text" placeholder="Написати Жужику… (Enter)" autocomplete="off">
+  </aside>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Prototype: the LUMPI backend runs on the home LAN over plain HTTP/WS, and its address is
+  set by the user in Settings, so cleartext is allowed for any host. Do not expose the backend
+  to the internet; production needs TLS (wss/https) and this should be tightened.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

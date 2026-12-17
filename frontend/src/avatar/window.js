@@ -1,0 +1,434 @@
+// A big panoramic window: Жужик flies in front of it, the Carpathian view (sky.js) is outside.
+//
+//   frame   — warm honey-walnut wood: top rail, deep windowsill, side posts and two mullions that sit
+//             exactly behind the wall calendar and the wall clock (projected from their world positions).
+//             Thin opaque strips (one draw call, one texture fetch) — no full-screen overlay.
+//   glass   — weather on the panes: raindrops sliding down with short trails (vertex-animated quads),
+//             frost ferns creeping in from the pane corners when it freezes, a condensation mist along
+//             the bottom when it is foggy / humid. All small quads, hidden (zero cost) when off.
+//
+// Lighting: daylight from outside by day; dim with a faint warm room light on the inner edges at night;
+// the lightning flash lights the frame too.
+
+import * as THREE from '../../vendor/three.module.min.js';
+
+// world positions of the calendar and the clock (world.js) — the mullions go behind them
+export const MULLION_AT = [new THREE.Vector3(-3.25, 0.45, -1.2), new THREE.Vector3(3.35, 0.45, -1.2)];
+const CAMERA = { fov: 34, pos: new THREE.Vector3(0, 0.1, 8.2) };
+
+// sizes in clip units (x: of the width, y: of the height)
+const POST = 0.05, MULLION = 0.09, TOP = 0.075, SILL = 0.15;
+
+// ------------------------------------------------------------------ shaders
+const frameVertex = /* glsl */ `
+attribute float aGlow;     // 1 on the edge that meets the glass
+varying vec2 vUv;
+varying float vGlow;
+void main() {
+  vUv = uv; vGlow = aGlow;
+  gl_Position = vec4(position.xy, 0.0, 1.0);
+}
+`;
+const frameFragment = /* glsl */ `
+uniform sampler2D uTex;
+uniform vec3 uLight;       // daylight / room light on the wood
+uniform vec3 uGlow;        // warm room light on the inner edges (night)
+varying vec2 vUv;
+varying float vGlow;
+void main() {
+  vec3 c = texture2D(uTex, vUv).rgb * uLight + uGlow * (vGlow * vGlow);
+  gl_FragColor = vec4(c, 1.0);
+}
+`;
+// glass quads: anchor + offset × size, a texture, one alpha
+const glassVertex = /* glsl */ `
+attribute vec2 aAnchor;
+attribute vec2 aOff;
+uniform float uSize;
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = vec4(aAnchor + aOff * uSize, 0.0, 1.0);
+}
+`;
+const glassFragment = /* glsl */ `
+uniform sampler2D uTex;
+uniform float uAlpha;
+uniform vec3 uTint;
+varying vec2 vUv;
+void main() {
+  vec4 t = texture2D(uTex, vUv);
+  gl_FragColor = vec4(t.rgb * uTint, t.a * uAlpha);
+}
+`;
+// raindrops on the glass: stop-and-go sliding, a short trail while moving
+const dropVertex = /* glsl */ `
+attribute vec4 aSeed;      // x, y phase, speed (0 = a bead that just sits), size
+attribute vec2 aCorner;    // 0..1
+uniform float uTime;
+uniform float uAspect;
+uniform vec2 uPaneY;       // bottom, top of the panes (clip y)
+varying vec2 vUv;
+varying float vA;
+void main() {
+  float sp = aSeed.z;
+  float t = uTime * (0.25 + sp * 1.4) + aSeed.y * 17.0;
+  float st = floor(t), fr = fract(t);
+  float slide = sp < 0.15 ? 0.0 : (st + smoothstep(0.55, 1.0, fr)) * (0.05 + sp * 0.12);
+  float span = uPaneY.y - uPaneY.x + 0.3;
+  float y = uPaneY.y + 0.15 - mod(aSeed.y * span + slide, span);
+  float w = (0.011 + aSeed.w * 0.02);
+  float moving = sp < 0.15 ? 0.0 : smoothstep(0.5, 0.75, fr) * (1.0 - smoothstep(0.98, 1.0, fr)) + 0.35;
+  float h = sp < 0.15 ? w : w * (1.2 + moving * (2.0 + sp * 5.0));       // the quad grows a trail above the drop
+  vec2 p = vec2(aSeed.x * 2.0 - 1.0 + (aCorner.x - 0.5) * w * 2.0 / uAspect, y - w * 0.9 + aCorner.y * h * 2.0);
+  vUv = vec2(aCorner.x, aCorner.y * (h / w) / 6.0);      // the texture: drop at the bottom, trail above
+  float edge = smoothstep(uPaneY.x - 0.05, uPaneY.x + 0.1, y) * (1.0 - smoothstep(uPaneY.y - 0.1, uPaneY.y + 0.1, y));
+  vA = edge;
+  gl_Position = vec4(p, 0.0, 1.0);
+}
+`;
+const dropFragment = /* glsl */ `
+uniform sampler2D uTex;
+uniform float uAlpha;
+uniform vec3 uTint;
+varying vec2 vUv;
+varying float vA;
+void main() {
+  vec4 t = texture2D(uTex, vUv);
+  gl_FragColor = vec4(t.rgb * uTint, t.a * uAlpha * vA);
+}
+`;
+
+// ------------------------------------------------------------------ painted textures
+function canvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+function rng(seed) {
+  return () => {
+    seed |= 0; seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function tex(c, srgb = false) {
+  const t = new THREE.CanvasTexture(c);
+  t.minFilter = THREE.LinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = false;
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** Wood atlas 256x256: left half a strip profile (grain along v), right half the sill (grain along u). */
+function paintWood() {
+  const c = canvas(256, 256), g = c.getContext('2d'), rand = rng(7);
+  const grain = (x0, w, h, vertical) => {
+    g.save(); g.beginPath(); g.rect(x0, 0, w, h); g.clip();
+    g.fillStyle = '#bf8447'; g.fillRect(x0, 0, w, h);
+    for (let i = 0; i < 60; i++) {                         // wavy grain lines
+      const p = rand() * (vertical ? w : h), a = 0.05 + rand() * 0.18, dark = rand() < 0.6;
+      g.strokeStyle = dark ? `rgba(80,42,16,${a})` : `rgba(220,170,110,${a * 0.8})`;
+      g.lineWidth = 0.6 + rand() * 2;
+      g.beginPath();
+      for (let s = 0; s <= 1.001; s += 0.05) {
+        const wob = Math.sin(s * 6 + i) * (1 + rand() * 0.6) * 1.5;
+        const x = vertical ? x0 + p + wob : x0 + s * w, y = vertical ? s * h : p + wob;
+        s ? g.lineTo(x, y) : g.moveTo(x, y);
+      }
+      g.stroke();
+    }
+    g.restore();
+  };
+  // strip: u across (0 = outer edge, 1 = the edge on the glass)
+  grain(0, 128, 256, true);
+  const sg = g.createLinearGradient(0, 0, 128, 0);
+  sg.addColorStop(0, 'rgba(40,20,6,0.55)'); sg.addColorStop(0.07, 'rgba(40,20,6,0.1)');
+  sg.addColorStop(0.11, 'rgba(255,225,170,0.28)'); sg.addColorStop(0.2, 'rgba(255,225,170,0)');
+  sg.addColorStop(0.75, 'rgba(0,0,0,0)'); sg.addColorStop(0.84, 'rgba(255,220,160,0.22)');
+  sg.addColorStop(0.9, 'rgba(60,30,10,0.25)'); sg.addColorStop(1, 'rgba(30,14,4,0.7)');
+  g.fillStyle = sg; g.fillRect(0, 0, 128, 256);
+  // sill: v profile from the glass (canvas top) to the front edge (canvas bottom)
+  grain(128, 128, 256, false);
+  const lg = g.createLinearGradient(0, 0, 0, 256);
+  lg.addColorStop(0, 'rgba(30,14,4,0.75)'); lg.addColorStop(0.05, 'rgba(30,14,4,0.2)');
+  lg.addColorStop(0.08, 'rgba(255,230,180,0.18)'); lg.addColorStop(0.5, 'rgba(255,230,180,0.08)');   // the top face
+  lg.addColorStop(0.58, 'rgba(255,236,190,0.4)'); lg.addColorStop(0.62, 'rgba(255,236,190,0.05)');   // the rounded front edge
+  lg.addColorStop(0.66, 'rgba(50,24,8,0.3)'); lg.addColorStop(1, 'rgba(30,12,4,0.6)');               // the front face
+  g.fillStyle = lg; g.fillRect(128, 0, 128, 256);
+  return c;
+}
+
+/** Frost ferns growing from the bottom-left corner of a 256 texture. */
+function paintFrost() {
+  const S = 256, c = canvas(S, S), g = c.getContext('2d'), rand = rng(31);
+  g.lineCap = 'round';
+  const fern = (x, y, len, ang, w, depth) => {
+    const x1 = x + Math.cos(ang) * len, y1 = y - Math.sin(ang) * len;
+    g.lineWidth = w; g.beginPath(); g.moveTo(x, y); g.lineTo(x1, y1); g.stroke();
+    if (depth <= 0 || len < 4) return;
+    const n = 4 + ((rand() * 3) | 0);
+    for (let i = 1; i <= n; i++) {                         // needles on both sides along the stem
+      const t = i / (n + 1), bx = x + (x1 - x) * t, by = y + (y1 - y) * t, l = len * (0.45 - t * 0.3) * (0.7 + rand() * 0.5);
+      fern(bx, by, l, ang + 1.0 + (rand() - 0.5) * 0.3, w * 0.6, depth - 1);
+      fern(bx, by, l, ang - 1.0 + (rand() - 0.5) * 0.3, w * 0.6, depth - 1);
+    }
+    if (rand() < 0.7) fern(x1, y1, len * 0.55, ang + (rand() - 0.5) * 0.6, w * 0.7, depth - 1);
+  };
+  const draw = (style, dx, dy) => {
+    g.strokeStyle = style;
+    const r = rng(77);
+    for (let i = 0; i < 16; i++) {
+      const along = r() ** 1.3, onBottom = i % 2 === 0;
+      const x = onBottom ? along * S * 0.85 : 0, y = onBottom ? S : S - along * S * 0.85;
+      const ang = onBottom ? 0.5 + r() * 1.0 : 0.05 + r() * 0.9;
+      fern(x + dx, y + dy, (70 + r() * 90) * (1 - along * 0.55), ang, 2.6, 2);
+    }
+  };
+  draw('rgba(120,140,170,0.35)', 1.5, 1.5);                // a faint blue-grey shadow: reads on a pale sky
+  draw('rgba(250,253,255,0.85)', 0, 0);
+  // fade out away from the corner (the ice is thickest in the corner)
+  g.globalCompositeOperation = 'destination-in';
+  const fade = g.createRadialGradient(0, S, 0, 0, S, S * 1.05);
+  fade.addColorStop(0, 'rgba(0,0,0,1)'); fade.addColorStop(0.55, 'rgba(0,0,0,0.75)'); fade.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = fade; g.fillRect(0, 0, S, S);
+  g.globalCompositeOperation = 'destination-over';         // a milky film in the very corner
+  const film = g.createRadialGradient(0, S, 0, 0, S, S * 0.5);
+  film.addColorStop(0, 'rgba(235,242,250,0.7)'); film.addColorStop(0.5, 'rgba(235,242,250,0.3)'); film.addColorStop(1, 'rgba(235,242,250,0)');
+  g.fillStyle = film; g.fillRect(0, 0, S, S);
+  g.globalCompositeOperation = 'source-over';
+  return c;
+}
+
+/** A raindrop with a short wet trail above it: 32x192 (drop at the bottom). */
+function paintDrop() {
+  const W = 32, H = 192, c = canvas(W, H), g = c.getContext('2d');
+  const tr = g.createLinearGradient(0, 0, 0, H - 32);
+  tr.addColorStop(0, 'rgba(210,225,240,0)'); tr.addColorStop(1, 'rgba(210,225,240,0.35)');
+  g.fillStyle = tr; g.fillRect(W / 2 - 2.5, 0, 5, H - 32);
+  const cx = W / 2, cy = H - 16, r = 13;
+  // body: refraction — darker at the top, light pooling at the bottom
+  const body = g.createLinearGradient(0, cy - r, 0, cy + r);
+  body.addColorStop(0, 'rgba(40,55,75,0.55)'); body.addColorStop(0.55, 'rgba(120,140,165,0.3)'); body.addColorStop(1, 'rgba(240,248,255,0.7)');
+  g.fillStyle = body; g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = 'rgba(30,40,55,0.55)'; g.lineWidth = 2;
+  g.beginPath(); g.arc(cx, cy, r - 1, 0.15 * Math.PI, 0.85 * Math.PI); g.stroke();   // a dark lower rim
+  g.fillStyle = 'rgba(255,255,255,0.95)'; g.beginPath(); g.ellipse(cx - 4, cy - 5, 3.2, 2.2, -0.5, 0, Math.PI * 2); g.fill();
+  return c;
+}
+
+/** Condensation along the bottom of the glass: 256x64, a soft milky band with tiny droplets. */
+function paintMist() {
+  const W = 256, H = 64, c = canvas(W, H), g = c.getContext('2d'), rand = rng(5);
+  const gr = g.createLinearGradient(0, 0, 0, H);
+  gr.addColorStop(0, 'rgba(235,240,245,0)'); gr.addColorStop(0.6, 'rgba(235,240,245,0.35)'); gr.addColorStop(1, 'rgba(235,240,245,0.7)');
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  for (let i = 0; i < 260; i++) {
+    const y = H * (0.25 + 0.75 * rand() ** 0.6), a = 0.15 + rand() * 0.35;
+    g.fillStyle = `rgba(250,252,255,${a})`; g.beginPath(); g.arc(rand() * W, y, 0.4 + rand() * 1.1, 0, Math.PI * 2); g.fill();
+  }
+  return c;
+}
+
+// ------------------------------------------------------------------ the window
+export class WindowFrame {
+  constructor(low) {
+    this.low = low;
+    this.enabled = true;
+    this.cam = new THREE.PerspectiveCamera(CAMERA.fov, 16 / 9, 0.1, 100);
+    this.cam.position.copy(CAMERA.pos); this.cam.lookAt(0, 0, 0);
+    this.aspect = 0;
+    this.layout = null;
+
+    // ---- frame: up to 8 quads (2 posts, 2 mullions × 2 halves, top rail, sill)
+    const QUADS = 8;
+    const fg = new THREE.BufferGeometry();
+    fg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(QUADS * 12), 3));
+    fg.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(QUADS * 8), 2));
+    fg.setAttribute('aGlow', new THREE.BufferAttribute(new Float32Array(QUADS * 4), 1));
+    fg.setIndex(quadIndex(QUADS));
+    this.frameU = { uTex: { value: tex(paintWood()) }, uLight: { value: new THREE.Vector3(1, 1, 1) }, uGlow: { value: new THREE.Vector3() } };
+    this.frame = new THREE.Mesh(fg, new THREE.ShaderMaterial({
+      vertexShader: frameVertex, fragmentShader: frameFragment, uniforms: this.frameU,
+      transparent: true, blending: THREE.NoBlending, depthTest: false, depthWrite: false,   // opaque, but in the transparent list: after the weather, before the calendar / clock (-5)
+    }));
+    this.frame.renderOrder = -8; this.frame.frustumCulled = false;
+
+    // ---- frost: corner quads per pane (anchor = the corner, offsets grow into the pane)
+    this.frostU = { uTex: { value: null }, uAlpha: { value: 0 }, uSize: { value: 0.4 }, uTint: { value: new THREE.Vector3(1, 1, 1) } };
+    this.frostGeo = glassGeometry(8);
+    this.frost = new THREE.Mesh(this.frostGeo, new THREE.ShaderMaterial({ vertexShader: glassVertex, fragmentShader: glassFragment, uniforms: this.frostU, transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide }));
+    this.frost.renderOrder = -14; this.frost.frustumCulled = false; this.frost.visible = false;
+
+    // ---- condensation mist along the bottom of the panes
+    this.mistU = { uTex: { value: null }, uAlpha: { value: 0 }, uSize: { value: 1 }, uTint: { value: new THREE.Vector3(1, 1, 1) } };
+    this.mistGeo = glassGeometry(1);
+    this.mist = new THREE.Mesh(this.mistGeo, new THREE.ShaderMaterial({ vertexShader: glassVertex, fragmentShader: glassFragment, uniforms: this.mistU, transparent: true, depthTest: false, depthWrite: false }));
+    this.mist.renderOrder = -15; this.mist.frustumCulled = false; this.mist.visible = false;
+
+    // ---- raindrops on the glass
+    this.dropMax = low ? 28 : 54;
+    const n = this.dropMax, seed = new Float32Array(n * 16), cor = new Float32Array(n * 8), r = rng(19);
+    for (let i = 0; i < n; i++) {
+      const moving = r() < 0.55;
+      const s = [r(), r(), moving ? 0.2 + r() * 0.8 : r() * 0.1, moving ? 0.4 + r() * 0.6 : r() * 0.5];
+      for (let k = 0; k < 4; k++) seed.set(s, i * 16 + k * 4);
+      cor.set([0, 0, 1, 0, 0, 1, 1, 1], i * 8);
+    }
+    const dg = new THREE.BufferGeometry();
+    dg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 12), 3));
+    dg.setAttribute('aSeed', new THREE.BufferAttribute(seed, 4));
+    dg.setAttribute('aCorner', new THREE.BufferAttribute(cor, 2));
+    dg.setIndex(quadIndex(n));
+    this.dropU = { uTex: { value: null }, uTime: { value: 0 }, uAspect: { value: 1.78 }, uPaneY: { value: new THREE.Vector2(-0.85, 0.925) }, uAlpha: { value: 0 }, uTint: { value: new THREE.Vector3(1, 1, 1) } };
+    this.drops = new THREE.Mesh(dg, new THREE.ShaderMaterial({ vertexShader: dropVertex, fragmentShader: dropFragment, uniforms: this.dropU, transparent: true, depthTest: false, depthWrite: false }));
+    this.drops.renderOrder = -13; this.drops.frustumCulled = false; this.drops.visible = false;
+
+    this.level = { frost: 0, mist: 0, drops: 0 };
+    this.time = 0;
+  }
+
+  get meshes() { return [this.frame, this.frost, this.mist, this.drops]; }
+
+  /** Clip-space x of a world point seen by the scene camera. */
+  project(v, aspect) {
+    this.cam.aspect = aspect; this.cam.updateProjectionMatrix(); this.cam.updateMatrixWorld();
+    return v.clone().project(this.cam);
+  }
+
+  /** Rebuild the frame and glass quads for an aspect (only when it changes). */
+  build(aspect) {
+    this.aspect = aspect;
+    const post = POST, mull = MULLION, top = TOP, sill = SILL;
+    const mx = MULLION_AT.map((v) => this.project(v, aspect).x);
+    const yTop = 1 - top, yBot = -1 + sill;
+    this.layout = { mx, yTop, yBot, post, mull };
+
+    // frame quads: [x0, y0, x1, y1, uv mapping, glow per corner]
+    const P = this.frame.geometry.attributes.position.array, U = this.frame.geometry.attributes.uv.array, G = this.frame.geometry.attributes.aGlow.array;
+    let q = 0;
+    const put = (x0, y0, x1, y1, uv, glow) => {
+      // corners: 0 (x0,y0) 1 (x1,y0) 2 (x0,y1) 3 (x1,y1)
+      P.set([x0, y0, 0, x1, y0, 0, x0, y1, 0, x1, y1, 0], q * 12);
+      U.set(uv, q * 8); G.set(glow, q * 4); q++;
+    };
+    // vertical strip: u across x (outer → glass), v along y; atlas left half
+    const vStrip = (x0, x1, y0, y1, outerLeft, uA = 0, uB = 1, gA = 0, gB = 1) => {
+      const a = uA * 0.5, b = uB * 0.5;
+      const ul = outerLeft ? a : b, ur = outerLeft ? b : a, gl = outerLeft ? gA : gB, gr = outerLeft ? gB : gA;
+      put(x0, y0, x1, y1, [ul, 0, ur, 0, ul, 1, ur, 1], [gl, gr, gl, gr]);
+    };
+    for (const m of mx) {                                   // mullions: two halves, both edges meet glass
+      const h = mull * 0.5;
+      vStrip(m - h, m, yBot, yTop, false, 0.5, 1, 0, 1);     // left half: its left edge is on the glass
+      vStrip(m, m + h, yBot, yTop, true, 0.5, 1, 0, 1);      // right half mirrored
+    }
+    vStrip(-1, -1 + post, -1, 1, true);
+    vStrip(1 - post, 1, -1, 1, false);
+    // top rail: u across y (top = outer), v along x
+    put(-1, yTop, 1, 1, [0.5, 0, 0.5, 1, 0, 0, 0, 1], [1, 1, 0, 0]);
+    // sill: atlas right half, v = 1 at the glass (its top), 0 at the bottom of the screen
+    put(-1, -1, 1, yBot, [0.5, 0, 1, 0, 0.5, 1, 1, 1], [0, 0, 1, 1]);
+    this.frame.geometry.attributes.position.needsUpdate = true;
+    this.frame.geometry.attributes.uv.needsUpdate = true;
+    this.frame.geometry.attributes.aGlow.needsUpdate = true;
+
+    // panes (inner glass rectangles)
+    const panes = [[-1 + post, mx[0] - mull / 2], [mx[0] + mull / 2, mx[1] - mull / 2], [mx[1] + mull / 2, 1 - post]];
+    this.panes = panes;
+    // frost corners: side panes — both bottom corners + the outer top corner; centre pane — bottom corners
+    const fr = [];
+    const corner = (x, y, dx, dy, k = 1) => fr.push([x, y, dx * k / aspect, dy * k]);   // offset direction × size
+    corner(panes[0][0], yBot, 1, 1); corner(panes[0][1], yBot, -1, 1, 0.8); corner(panes[0][0], yTop, 1, -1, 0.8);
+    corner(panes[2][1], yBot, -1, 1); corner(panes[2][0], yBot, 1, 1, 0.8); corner(panes[2][1], yTop, -1, -1, 0.8);
+    corner(panes[1][0], yBot, 1, 1, 0.7); corner(panes[1][1], yBot, -1, 1, 0.7);
+    fillGlass(this.frostGeo, fr.map(([x, y, dx, dy]) => [x, y, dx, dy]));
+    // mist: one band over the whole glass width above the sill (frame covers the mullions)
+    fillGlass(this.mistGeo, [[-1, yBot, 2, 0.24]], true);
+    this.dropU.uPaneY.value.set(yBot, yTop);
+    this.dropU.uAspect.value = aspect;
+  }
+
+  /**
+   * s: { aspect, night, tint[3], cloud, flash, shade, dim (act looks 0..1),
+   *      rain 0..1, drizzle 0..1, frost 0..1, mist 0..1 }
+   */
+  update(dt, s) {
+    for (const m of this.meshes) if (!this.enabled) m.visible = false;
+    if (!this.enabled) return;
+    if (Math.abs(s.aspect - this.aspect) > 1e-3) this.build(s.aspect);
+    this.time = (this.time + dt) % 1000;
+    this.frame.visible = true;
+    const n = s.night, lv = this.level;
+
+    // frame light: daylight (tinted by the hour and the clouds) → dim night with a warm room lamp
+    const day = 1.05 - 0.12 * s.cloud, k = (1 - 0.85 * s.dim) * s.shade;
+    const L = this.frameU.uLight.value, G = this.frameU.uGlow.value, f = s.flash;
+    L.set(
+      (lerp(s.tint[0] * day, 0.36, n) + f * 0.6) * k,
+      (lerp(s.tint[1] * day, 0.29, n) + f * 0.65) * k,
+      (lerp(s.tint[2] * day, 0.24, n) + f * 0.75) * k,
+    );
+    G.set(0.34 * n * k, 0.2 * n * k, 0.08 * n * k);
+
+    // glass: ease levels (frost creeps slowly, rain comes and goes in seconds)
+    lv.frost = ease(lv.frost, s.frost, dt * 0.06);
+    lv.mist = ease(lv.mist, s.mist, dt * 0.15);
+    lv.drops = ease(lv.drops, s.rain, dt * 0.5);
+    const glassTint = [lerp(1, 0.55, n) * s.shade, lerp(1, 0.6, n) * s.shade, lerp(1, 0.72, n) * s.shade];
+
+    this.frost.visible = lv.frost > 0.01;
+    if (this.frost.visible) {
+      if (!this.frostU.uTex.value) this.frostU.uTex.value = tex(paintFrost());
+      this.frostU.uAlpha.value = Math.min(1, lv.frost * 1.4);
+      this.frostU.uSize.value = 0.25 + 0.5 * lv.frost;
+      this.frostU.uTint.value.set(...glassTint);
+    }
+    this.mist.visible = lv.mist > 0.01;
+    if (this.mist.visible) {
+      if (!this.mistU.uTex.value) this.mistU.uTex.value = tex(paintMist());
+      this.mistU.uAlpha.value = lv.mist;
+      this.mistU.uTint.value.set(...glassTint);
+    }
+    this.drops.visible = lv.drops > 0.01;
+    if (this.drops.visible) {
+      if (!this.dropU.uTex.value) this.dropU.uTex.value = tex(paintDrop());
+      const count = Math.ceil(this.dropMax * Math.min(1, 0.2 + lv.drops * (1 - 0.3 * s.drizzle)));
+      this.drops.geometry.setDrawRange(0, count * 6);
+      this.dropU.uTime.value = this.time;
+      this.dropU.uAlpha.value = Math.min(1, 0.3 + lv.drops);
+      this.dropU.uTint.value.set(glassTint[0] + f * 0.4, glassTint[1] + f * 0.4, glassTint[2] + f * 0.45);
+    }
+  }
+}
+
+// ------------------------------------------------------------------ geometry helpers
+const lerp = (a, b, t) => a + (b - a) * t;
+const ease = (v, t, k) => v + (t - v) * Math.min(1, k);
+function quadIndex(count) {
+  const idx = new Uint16Array(count * 6);
+  for (let i = 0; i < count; i++) {
+    const v = i * 4, k = i * 6;
+    idx[k] = v; idx[k + 1] = v + 1; idx[k + 2] = v + 2; idx[k + 3] = v + 2; idx[k + 4] = v + 1; idx[k + 5] = v + 3;
+  }
+  return new THREE.BufferAttribute(idx, 1);
+}
+function glassGeometry(count) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 12), 3));
+  g.setAttribute('aAnchor', new THREE.BufferAttribute(new Float32Array(count * 8), 2));
+  g.setAttribute('aOff', new THREE.BufferAttribute(new Float32Array(count * 8), 2));
+  g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 8), 2));
+  g.setIndex(quadIndex(count));
+  return g;
+}
+/**
+ * quads: [anchorX, anchorY, dx, dy] — a quad from the anchor (texture corner u=0,v=0) to anchor + (dx, dy).
+ * band: the uv is a plain 0..1 (mist), offsets do not flip it.
+ */
+function fillGlass(geo, quads, band = false) {
+  const A = geo.attributes.aAnchor.array, O = geo.attributes.aOff.array, U = geo.attributes.uv.array;
+  quads.forEach(([x, y, dx, dy], i) => {
+    A.set([x, y, x, y, x, y, x, y], i * 8);
+    O.set([0, 0, dx, 0, 0, dy, dx, dy], i * 8);
+    U.set(band ? [0, 0, 1, 0, 0, 1, 1, 1] : [0, 0, 1, 0, 0, 1, 1, 1], i * 8);
+  });
+  geo.attributes.aAnchor.needsUpdate = true; geo.attributes.aOff.needsUpdate = true; geo.attributes.uv.needsUpdate = true;
+}

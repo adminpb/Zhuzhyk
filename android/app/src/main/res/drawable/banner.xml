@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android TV launcher banner, 320x180: Zhuzhyk face mark + wordmark on navy. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp" android:height="180dp"
+    android:viewportWidth="320" android:viewportHeight="180">
+    <path android:fillColor="#0B1426" android:pathData="M0,0h320v180h-320z" />
+    <!-- head -->
+    <path android:fillColor="#00000000" android:strokeColor="#48DDF5" android:strokeWidth="4"
+        android:pathData="M70,38 C90,38 100,56 100,90 C100,120 86,140 70,140 C54,140 40,120 40,90 C40,56 50,38 70,38 Z" />
+    <path android:fillColor="#48DDF5" android:pathData="M54,84 a6,4 0 1,0 12,0 a6,4 0 1,0 -12,0 Z" />
+    <path android:fillColor="#48DDF5" android:pathData="M74,84 a6,4 0 1,0 12,0 a6,4 0 1,0 -12,0 Z" />
+    <path android:fillColor="#00000000" android:strokeColor="#9068FF" android:strokeWidth="4" android:strokeLineCap="round"
+        android:pathData="M58,108 Q70,118 82,108" />
+    <!-- Z -->
+    <path android:fillColor="#00000000" android:strokeColor="#EAF7FF" android:strokeWidth="6" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M122,66 H142 L122,114 H142" />
+    <!-- H -->
+    <path android:fillColor="#00000000" android:strokeColor="#EAF7FF" android:strokeWidth="6" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M148,66 V114 M168,66 V114 M148,90 H168" />
+    <!-- U -->
+    <path android:fillColor="#00000000" android:strokeColor="#EAF7FF" android:strokeWidth="6" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M174,66 V100 Q174,114 184,114 Q194,114 194,100 V66" />
+    <!-- Z -->
+    <path android:fillColor="#00000000" android:strokeColor="#EAF7FF" android:strokeWidth="6" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M200,66 H220 L200,114 H220" />
+    <!-- H -->
+    <path android:fillColor="#00000000" android:strokeColor="#EAF7FF" android:strokeWidth="6" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M226,66 V114 M246,66 V114 M226,90 H246" />
+    <!-- Y -->
+    <path android:fillColor="#00000000" android:strokeColor="#EAF7FF" android:strokeWidth="6" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M252,66 L262,90 L272,66 M262,90 V114" />
+    <!-- K -->
+    <path android:fillColor="#00000000" android:strokeColor="#EAF7FF" android:strokeWidth="6" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M278,66 V114 M298,66 L279,92 L298,114" />
+    <!-- accent line -->
+    <path android:fillColor="#48DDF5" android:pathData="M122,128 h176 v3 h-176 z" />
+</vector>

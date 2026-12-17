@@ -1,0 +1,120 @@
+package com.lumpi.tv
+
+import android.os.Build
+import android.util.Log
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
+import org.json.JSONObject
+
+/**
+ * window.LumpiNative. Methods run on a WebView binder thread, so anything touching
+ * Android services is posted to the UI thread by the activity.
+ */
+class LumpiBridge(private val activity: MainActivity) {
+
+    @JavascriptInterface
+    fun getConfig(): String = activity.prefs.toJson()
+
+    @JavascriptInterface
+    fun getDeviceInfo(): String {
+        val am = activity.getSystemService(android.app.ActivityManager::class.java)
+        val mem = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+        val webview = WebView.getCurrentWebViewPackage()?.versionName ?: "unknown"
+        return JSONObject()
+            .put("model", "${Build.MANUFACTURER} ${Build.MODEL}")
+            .put("sdk", Build.VERSION.SDK_INT)
+            .put("webview", webview)
+            .put("ramMb", mem.totalMem / (1024 * 1024))
+            .put("abi", Build.SUPPORTED_ABIS.firstOrNull() ?: "")
+            .put("appVersion", BuildConfig.VERSION_NAME)
+            .toString()
+    }
+
+    @JavascriptInterface
+    fun speak(text: String, lang: String, id: String) = activity.runOnUiThread {
+        if (!activity.isPausedNow) {          // no talking from the background
+            activity.recorder.cancelHandsFree()
+            activity.tts.speak(text, lang, id)
+        }
+    }
+
+    @JavascriptInterface
+    fun stopSpeaking() = activity.runOnUiThread { activity.tts.stop() }
+
+    @JavascriptInterface
+    fun listen(lang: String) = activity.runOnUiThread { activity.startListening(lang) }
+
+    /** Hands-free: "follow" (the answer window after a question) or "wake" (asleep, waits for a voice). */
+    @JavascriptInterface
+    fun listenMode(lang: String, mode: String) = activity.runOnUiThread { activity.startListening(lang, mode) }
+
+    @JavascriptInterface
+    fun stopListening() = activity.runOnUiThread { activity.stopListening() }
+
+    @JavascriptInterface
+    fun adjustVolume(direction: Int) = activity.runOnUiThread { activity.adjustVolume(direction) }
+
+    @JavascriptInterface
+    fun setVolume(level: Int) = activity.runOnUiThread { activity.setVolume(level) }
+
+    /** The alarm clock's backup: tvEpochMs on the TV's own clock (JS numbers arrive as Double). */
+    @JavascriptInterface
+    fun scheduleAlarm(tvEpochMs: Double, trustedAt: Double) = activity.runOnUiThread {
+        activity.scheduleAlarm(tvEpochMs.toLong(), trustedAt.toLong())
+    }
+
+    @JavascriptInterface
+    fun cancelAlarm() = activity.runOnUiThread { activity.cancelAlarm() }
+
+    /** The alarm (trusted epoch ms) that started or raised the app, as a string ("0" when none); taken once. */
+    @JavascriptInterface
+    fun takePendingAlarm(): String = activity.takePendingAlarm().toString()
+
+    @JavascriptInterface
+    fun changeSpeechRate(delta: Float) = activity.runOnUiThread { activity.changeSpeechRate(delta) }
+
+    @JavascriptInterface
+    fun openSettings() = activity.runOnUiThread { activity.openSettings() }
+
+    // ---- version & self-update (UpdateChecker)
+
+    /** The app's version from the repo's VERSION file, e.g. "1.0.0" (shown as v.1.0.0 in the corner). */
+    @JavascriptInterface
+    fun appVersion(): String = BuildConfig.VERSION_NAME
+
+    @JavascriptInterface
+    fun appVersionCode(): Int = BuildConfig.VERSION_CODE
+
+    /** The version this start is the first run of after an update, once; "" otherwise. */
+    @JavascriptInterface
+    fun takeJustUpdated(): String = activity.updater.takeJustUpdated()
+
+    /** A downloaded, verified update waiting to be installed, as JSON; "" when none. */
+    @JavascriptInterface
+    fun pendingUpdate(): String = activity.updater.pendingJson()
+
+    /** The page got update.ready and will call installUpdate() at a good moment. */
+    @JavascriptInterface
+    fun ackUpdate() = activity.runOnUiThread { activity.updater.ack() }
+
+    /** Opens the system installer for the waiting update (the user confirms on screen). */
+    @JavascriptInterface
+    fun installUpdate() = activity.runOnUiThread { activity.updater.install() }
+
+    @JavascriptInterface
+    fun checkUpdate() = activity.runOnUiThread { activity.updater.checkNow() }
+
+    @JavascriptInterface
+    fun log(level: String, msg: String) {
+        when (level.lowercase()) {
+            "error" -> Log.e(TAG, msg)
+            "warn" -> Log.w(TAG, msg)
+            "debug" -> Log.d(TAG, msg)
+            else -> Log.i(TAG, msg)
+        }
+    }
+
+    private companion object {
+        const val TAG = "LUMPI-JS"
+    }
+}

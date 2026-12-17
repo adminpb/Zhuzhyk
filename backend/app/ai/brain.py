@@ -1,0 +1,188 @@
+"""LUMPI's brain: one Claude call per user turn, returning a validated AssistantReply."""
+
+from __future__ import annotations
+
+import json
+import logging
+import time
+from datetime import datetime
+from typing import Any, Callable, Protocol
+
+import anthropic
+from pydantic import ValidationError
+
+from ..config import Settings
+from ..contract import AssistantReply, AvatarState, Emotion, fallback_reply, reply_json_schema
+from ..voice import WhoSpeaks
+from .persona import build_system_prompt
+
+log = logging.getLogger("lumpi.brain")
+
+FALLBACK_BETA = "server-side-fallback-2026-07-01"
+# A long web search can pause the server-side loop; resume it at most this many times.
+MAX_PAUSE_RESUMES = 3
+
+_WEEKDAYS_UK = ["понеділок", "вівторок", "середа", "четвер", "пʼятниця", "субота", "неділя"]
+
+
+class Brain(Protocol):
+    async def reply(
+        self, history: list[dict[str, Any]], user_text: str, language: str, who: WhoSpeaks | None = None,
+        situation: str = "",
+    ) -> AssistantReply: ...
+
+
+class ClaudeBrain:
+    def __init__(self, settings: Settings, client: anthropic.AsyncAnthropic | None = None, spend: Any = None,
+                 weather: Callable[[], str] | None = None, alarm: Callable[[], str] | None = None,
+                 clock: Callable[[], int] | None = None, home: Callable[[], str] | None = None) -> None:
+        self._s = settings
+        self._spend = spend          # adds up what every response costs (app/usage.py)
+        self._weather = weather      # one line about the real weather at home (app/weather.py), "" if unknown
+        self._alarm = alarm          # «Будильник: стоїть на 07:00 (завтра).» (app/alarm.py), "" when none is set
+        self._home = home            # the detected home city (app/geo.py), "" if unknown
+        self._clock = clock or (lambda: int(time.time() * 1000))   # NTP-corrected epoch ms (app/ntp.py)
+        # Credentials come from ANTHROPIC_API_KEY or an `ant auth login` profile; never from the TV.
+        # A voice turn cannot wait minutes: one retry, then LUMPI says he lost his thought.
+        self._client = client or anthropic.AsyncAnthropic(timeout=90.0, max_retries=1)
+        self._schema = reply_json_schema()
+        self._system = build_system_prompt(settings.owner_name, settings.default_language, settings.owner_aliases)
+
+    def _tools(self) -> list[dict[str, Any]]:
+        if not self._s.web_search:
+            return []
+        # No user_location: the search API rejects country "UA". The home city and time travel in the
+        # per-turn context note instead, and the model puts the city into its queries.
+        return [{"type": "web_search_20260318", "name": "web_search", "max_uses": self._s.web_search_max_uses}]
+
+    def _now_note(self, who: WhoSpeaks | None = None, situation: str = "") -> str:
+        """Date, time and home city: sent with every turn (after the cached prefix) so the model knows 'today'."""
+        now = datetime.fromtimestamp(self._clock() / 1000, self._s.zone)
+        weather = self._line(self._weather, "weather")
+        alarm = self._line(self._alarm, "alarm")
+        city = (self._s.home_city or self._line(self._home, "home")
+                or (self._s.weather_city if weather else "невідоме (перепитай, якщо треба для погоди)"))
+        return (
+            f"[Контекст, не від користувача: зараз {_WEEKDAYS_UK[now.weekday()]}, "
+            f"{now:%d.%m.%Y}, {now:%H:%M} ({self._s.timezone}). Місто дому: {city}."
+            + (f" {weather}" if weather else "")
+            + (f" {alarm}" if alarm else "")
+            + (f" {who.note()}" if who else "")
+            + (f" {situation}" if situation else "")
+            + "]"
+        )
+
+    @staticmethod
+    def _line(source: Callable[[], str] | None, what: str) -> str:
+        if source is None:
+            return ""
+        try:
+            return source()
+        except Exception as e:  # noqa: BLE001 - a context line must never cost a reply
+            log.warning("%s line failed: %s", what, e)
+            return ""
+
+    async def _create(self, params: dict[str, Any]) -> Any:
+        if self._s.claude_fallbacks:
+            # On a safety decline the API re-runs the turn on a fallback model inside the same call.
+            response = await self._client.beta.messages.create(**params, betas=[FALLBACK_BETA], fallbacks="default")
+        else:
+            response = await self._client.messages.create(**params)
+        if self._spend is not None:
+            try:
+                self._spend.claude(getattr(response, "model", "") or self._s.claude_model, response.usage)
+            except Exception as e:  # counting must never break a reply
+                log.warning("usage not counted: %s", e)
+        return response
+
+    async def reply(
+        self, history: list[dict[str, Any]], user_text: str, language: str, who: WhoSpeaks | None = None,
+        situation: str = "",
+    ) -> AssistantReply:
+        user_content = [{"type": "text", "text": self._now_note(who, situation)}, {"type": "text", "text": user_text}]
+        history = list(history)
+        if history and isinstance(history[-1].get("content"), str):
+            # cache the conversation so far: the next turn re-reads it instead of paying for it again
+            last = history[-1]
+            history[-1] = {"role": last["role"],
+                           "content": [{"type": "text", "text": last["content"], "cache_control": {"type": "ephemeral"}}]}
+        messages: list[dict[str, Any]] = [*history, {"role": "user", "content": user_content}]
+        params: dict[str, Any] = dict(
+            model=self._s.claude_model,
+            max_tokens=self._s.claude_max_tokens,
+            system=[{"type": "text", "text": self._system, "cache_control": {"type": "ephemeral"}}],
+            messages=messages,
+            output_config={
+                "effort": self._s.claude_effort,
+                "format": {"type": "json_schema", "schema": self._schema},
+            },
+        )
+        tools = self._tools()
+        if tools:
+            params["tools"] = tools
+        container: str | None = None
+        try:
+            response = await self._create(params)
+            # A long server-side search loop pauses; send the paused turn back unchanged to resume it.
+            for _ in range(MAX_PAUSE_RESUMES):
+                if response.stop_reason != "pause_turn":
+                    break
+                container = getattr(getattr(response, "container", None), "id", None) or container
+                messages.append({"role": "assistant", "content": response.content})
+                if container:
+                    params["container"] = container
+                response = await self._create(params)
+        except anthropic.AuthenticationError:
+            log.error("Claude rejected the credentials: set ANTHROPIC_API_KEY in .env")
+            return _error_reply(language)
+        except anthropic.RateLimitError:
+            log.warning("Claude rate limit hit after retries")
+            return _error_reply(language)
+        except anthropic.APIStatusError as e:
+            log.error("Claude API error %s: %s (request %s)", e.status_code, e.message, e.request_id)
+            return _error_reply(language)
+        except anthropic.APIConnectionError as e:
+            log.error("Cannot reach Claude API: %s", e)
+            return _error_reply(language)
+
+        searches = getattr(getattr(response.usage, "server_tool_use", None), "web_search_requests", 0) or 0
+        log.info(
+            "claude model=%s stop=%s in=%s out=%s cache_read=%s searches=%s",
+            response.model,
+            response.stop_reason,
+            response.usage.input_tokens,
+            response.usage.output_tokens,
+            getattr(response.usage, "cache_read_input_tokens", None),
+            searches,
+        )
+        if response.stop_reason == "refusal":
+            return fallback_reply(language)
+        if response.stop_reason == "max_tokens":
+            log.warning("reply truncated at max_tokens=%s", self._s.claude_max_tokens)
+        if response.stop_reason == "pause_turn":
+            log.warning("web search still paused after %s resumes", MAX_PAUSE_RESUMES)
+            return _error_reply(language)
+        return parse_reply(response.content, language)
+
+
+def parse_reply(content: list[Any], language: str) -> AssistantReply:
+    # With web search the content also holds search blocks; the structured answer is the last text block.
+    text = next((b.text for b in reversed(content) if getattr(b, "type", None) == "text"), None)
+    if not text:
+        return fallback_reply(language)
+    try:
+        data = json.loads(text)
+        data["avatar_state"] = AvatarState.speaking.value
+        if isinstance(data.get("text"), str) and len(data["text"]) > 2000:   # too long to speak: keep the start
+            cut = data["text"][:2000]
+            data["text"] = cut[: max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? ")) + 1] or cut
+        return AssistantReply.model_validate(data)
+    except (json.JSONDecodeError, ValidationError, TypeError) as e:
+        log.warning("invalid reply from model (%s): %.200s", e, text)
+        return fallback_reply(language)
+
+
+def _error_reply(language: str) -> AssistantReply:
+    r = fallback_reply(language)
+    r.emotion = Emotion.concerned
+    return r

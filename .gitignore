@@ -1,0 +1,51 @@
+# --- Secrets / Секрети (never commit) ---
+.env
+.env.*
+!.env.example
+*.keystore
+*.jks
+keystore.properties
+*.pem
+*.p12
+
+# --- Runtime data: voice prints, memories about people, clips, caches / Дані: відбитки голосів, пам'ять, кліпи ---
+data/
+
+# --- Local tooling / Локальні інструменти ---
+.claude/
+.vscode/
+.idea/
+*.log
+*.wav
+.DS_Store
+Thumbs.db
+
+# --- Python ---
+backend/.venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# --- Android ---
+android/.gradle/
+android/build/
+android/app/build/
+android/.idea/
+android/local.properties
+local.properties
+android/.kotlin/
+android/captures/
+*.apk
+*.aab
+*.iml
+
+# --- Not part of the release / Не входить у реліз ---
+mi-tv-ai-companion-android-starter/
+*.zip
+# dev-only preview pages of the TV scene (open them from a local checkout if you need them)
+frontend/*-preview.html

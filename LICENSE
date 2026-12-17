@@ -1,0 +1,91 @@
+Zhuzhyk Personal Use License
+Copyright (c) 2026 Volodymyr Havryliuk. All rights reserved.
+
+English (governing text)
+========================
+
+1. Ownership. Zhuzhyk (the "Software": the source code, the character, its name,
+   look, voice design, animations, artwork and documentation) is the property of
+   Volodymyr Havryliuk (the "Author"). This license does not transfer ownership or
+   any trademark rights.
+
+2. What you MAY do, free of charge:
+   a) download, build and install the Software for your own personal,
+      non-commercial use at home;
+   b) receive and install official updates published by the Author;
+   c) change your own settings (the .env file, the app settings) and your own
+      local data;
+   d) read the source code to learn from it and to check what it does.
+
+3. What you may NOT do without the Author's prior written permission:
+   a) modify the Software, or distribute modified versions or forks;
+   b) redistribute, sell, rent, sublicense or publish the Software or parts of it,
+      including in app stores or as a hosted service;
+   c) use the Software, the character or its name commercially;
+   d) remove or change the author credit ("by Volodymyr Havryliuk"), this license
+      or any copyright notice;
+   e) use the character "Zhuzhyk / Жужик" in other products.
+   Forking the repository on GitHub, as allowed by the GitHub Terms of Service,
+   only creates a copy for viewing; it grants none of the rights in section 3.
+
+4. Contributions. If you send a change (an issue, a patch, a pull request), you
+   agree that the Author may use it in the Software under this license, without
+   payment.
+
+5. Third-party components keep their own licenses (for example three.js - MIT,
+   the Pacifico font - SIL Open Font License 1.1, see frontend/fonts/). Third-party
+   services used by the Software (Anthropic Claude, ElevenLabs, Open-Meteo and
+   others) are used under their own terms, with your own keys and accounts.
+
+6. No warranty. The Software is provided "AS IS", without warranty of any kind.
+   The Author is not liable for any claim, damages or other liability arising from
+   the use of the Software, including costs of third-party services you connect.
+
+7. Termination. Any use that breaks these terms ends your rights under this license.
+
+To ask for permission, open an issue at https://github.com/adminpb/Zhuzhyk
+
+
+Українською (переклад для зручності; у разі розбіжностей діє англійський текст)
+=============================================================================
+
+1. Власність. Жужик («Програма»: вихідний код, персонаж, його ім'я, вигляд,
+   голосовий образ, анімації, графіка й документація) належить Володимиру
+   Гаврилюку («Автор»). Ця ліцензія не передає права власності чи права на
+   торговельні марки.
+
+2. Що МОЖНА робити безкоштовно:
+   а) завантажувати, збирати й встановлювати Програму для власного особистого
+      некомерційного використання вдома;
+   б) отримувати й встановлювати офіційні оновлення від Автора;
+   в) змінювати власні налаштування (файл .env, налаштування додатка) і власні
+      локальні дані;
+   г) читати вихідний код, щоб вчитися й перевіряти, що він робить.
+
+3. Чого НЕ можна без попереднього письмового дозволу Автора:
+   а) змінювати Програму, поширювати змінені версії чи форки;
+   б) поширювати, продавати, здавати в оренду, субліцензувати чи публікувати
+      Програму або її частини, зокрема в магазинах додатків чи як онлайн-сервіс;
+   в) використовувати Програму, персонажа чи його ім'я комерційно;
+   г) видаляти чи змінювати підпис автора («by Volodymyr Havryliuk»), цю ліцензію
+      чи будь-які повідомлення про авторські права;
+   ґ) використовувати персонажа «Жужик / Zhuzhyk» в інших продуктах.
+   Форк репозиторію на GitHub, дозволений правилами GitHub, лише створює копію
+   для перегляду і не дає жодного з прав, перелічених у пункті 3.
+
+4. Внески. Надсилаючи зміну (issue, патч, pull request), ви погоджуєтесь, що Автор
+   може безоплатно використати її в Програмі на умовах цієї ліцензії.
+
+5. Сторонні компоненти мають власні ліцензії (наприклад three.js - MIT, шрифт
+   Pacifico - SIL Open Font License 1.1, див. frontend/fonts/). Сторонні сервіси
+   (Anthropic Claude, ElevenLabs, Open-Meteo та інші) використовуються на їхніх
+   умовах, з вашими власними ключами й обліковими записами.
+
+6. Без гарантій. Програма надається «ЯК Є», без будь-яких гарантій. Автор не несе
+   відповідальності за будь-які претензії, збитки чи інші наслідки використання
+   Програми, зокрема за витрати на підключені вами сторонні сервіси.
+
+7. Припинення. Будь-яке використання з порушенням цих умов припиняє ваші права за
+   цією ліцензією.
+
+Щоб попросити дозвіл, створіть issue на https://github.com/adminpb/Zhuzhyk
