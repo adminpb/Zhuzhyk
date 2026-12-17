@@ -12,8 +12,9 @@ window.shushykNative = (type, payload) => {
   if (typeof payload === 'string') { try { payload = JSON.parse(payload); } catch { payload = {}; } }
   emit(type, payload);
 };
+window.zhuzhykNative = window.shushykNative;   // TV apps installed before the rename to Shushyk
 
-const N = window.ShushykNative;
+const N = window.ShushykNative || window.ZhuzhykNative;   // ZhuzhykNative: TV apps installed before the rename to Shushyk
 export const isNative = !!N;
 
 export function on(type, fn) {
