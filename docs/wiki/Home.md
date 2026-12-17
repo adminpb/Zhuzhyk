@@ -1,12 +1,12 @@
-# Жужик / Zhuzhyk
+# Жужик / Shushyk
 
 <p align="center">
-  <img src="../assets/zhuzhyk-logo.png" alt="Zhuzhyk" width="300">
+  <img src="../assets/shushyk-logo.png" alt="Shushyk" width="300">
 </p>
 
 Жужик — персональний багатомовний AI-компаньйон для Android TV.
 
-Zhuzhyk is a personalized, bilingual AI companion for Android TV.
+Shushyk is a personalized, bilingual AI companion for Android TV.
 
 ## Розділи / Pages
 

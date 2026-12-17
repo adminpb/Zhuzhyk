@@ -6,7 +6,7 @@ from .config import Settings, get_settings
 
 
 def token_ok(given: str | None, settings: Settings) -> bool:
-    return bool(given) and hmac.compare_digest(given.encode(), settings.zhuzhyk_token.encode())
+    return bool(given) and hmac.compare_digest(given.encode(), settings.shushyk_token.encode())
 
 
 def require_token(

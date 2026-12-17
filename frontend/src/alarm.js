@@ -8,8 +8,8 @@ import { nowMs, kyiv, dayDiff, syncServerTime, isTimeSynced, clockOffset } from 
 import { createAlarmPlaque } from './ui/alarmplaque.js';
 import { playChime, stopChime } from './audio/chime.js';
 
-const STORE = 'zhuzhyk.alarm';            // the last alarm the PC told us about (rings even if the PC is down)
-const DONE = 'zhuzhyk.alarm.done';        // alarms already dealt with: a reload must not ring them again
+const STORE = 'shushyk.alarm';            // the last alarm the PC told us about (rings even if the PC is down)
+const DONE = 'shushyk.alarm.done';        // alarms already dealt with: a reload must not ring them again
 const ALARM_VOLUME = 15;                  // asked for explicitly: the TV volume before he wakes you
 const RINGS = 5, EVERY_MS = 60e3, LAST_WAIT_MS = 45e3;
 const LATE_MAX_MS = 30 * 60e3;            // more than this late (the TV was off): missed, not rung

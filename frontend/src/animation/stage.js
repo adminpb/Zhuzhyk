@@ -1,6 +1,6 @@
-// The stage: where ZHUZHYK is on screen. Acts are generator functions that yield timed moves
+// The stage: where SHUSHYK is on screen. Acts are generator functions that yield timed moves
 // (st.to / st.path / st.wait / st.until) and call face/head/effects in between; one act runs at a time
-// and any act can be cut short (the user wants ZHUZHYK back).
+// and any act can be cut short (the user wants SHUSHYK back).
 //
 // Units: world units at the head's depth. The visible area at z = 0 is about ±4.45 wide and ±2.5 high,
 // so x = ±7, y = +6 or y = -5.5 is safely off screen.

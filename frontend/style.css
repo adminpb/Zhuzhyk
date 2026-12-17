@@ -1,4 +1,4 @@
-/* Minimal, quiet UI: ZHUZHYK is the show. Static gradients only (no CSS animation loops on the TV). */
+/* Minimal, quiet UI: SHUSHYK is the show. Static gradients only (no CSS animation loops on the TV). */
 * { box-sizing: border-box; }
 html, body {
   margin: 0; width: 100%; height: 100%; overflow: hidden;
@@ -12,12 +12,12 @@ html, body {
    in warm honey-brown, embossed like letters burnt into the wooden frame; a soft light halo keeps it
    readable over the night sky. Static: no filters, no animation (TV). */
 @font-face {
-  font-family: "ZhuzhykBrand"; src: url("fonts/pacifico-brand.woff2") format("woff2");
+  font-family: "ShushykBrand"; src: url("fonts/pacifico-brand.woff2") format("woff2");
   font-display: block;
 }
 .brand {
   position: absolute; left: 3.6vw; top: 4.2vh; z-index: 2;
-  font: 400 clamp(22px, 2.5vw, 44px)/1 "ZhuzhykBrand", "Segoe Script", cursive;
+  font: 400 clamp(22px, 2.5vw, 44px)/1 "ShushykBrand", "Segoe Script", cursive;
   color: #7b4a1f; letter-spacing: .01em;
   text-shadow: 0 1px 0 rgba(255, 228, 170, .75), 0 -1px 0 rgba(60, 30, 8, .35), 0 0 12px rgba(255, 238, 205, .55);
   pointer-events: none; user-select: none;
@@ -75,7 +75,7 @@ html, body {
 .subtitle.show { opacity: 1; transform: translate(-50%, 0); }
 .subtitle.user { color: #b8c9ff; font-style: italic; border-color: rgba(144, 104, 255, .3); }
 .subtitle.hint { color: #8aa9c0; font-size: clamp(15px, 1.6vw, 24px); }
-.no-subs .subtitle.zhuzhyk { display: none; }
+.no-subs .subtitle.shushyk { display: none; }
 
 /* Terminator flashback HUD (shown by effects.js; a short fade, no looping animation) */
 .hud {

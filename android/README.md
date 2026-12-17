@@ -1,4 +1,4 @@
-# Жужик / Zhuzhyk — Android TV клієнт
+# Жужик / Shushyk — Android TV клієнт
 
 Kotlin-застосунок для Xiaomi MiTV-MSSP2 (Android 9). Повноекранний WebView з обличчям Жужика,
 нативні TTS (Google TTS) і SpeechRecognizer (Google Katniss), екран налаштувань під пульт.
@@ -19,7 +19,7 @@ cd android
 ```bash
 adb connect <TV-LAN-IP>:5555
 adb -s <TV-LAN-IP>:5555 install -r app/build/outputs/apk/debug/app-debug.apk
-adb -s <TV-LAN-IP>:5555 shell am start -n com.zhuzhyk.tv/.MainActivity
+adb -s <TV-LAN-IP>:5555 shell am start -n com.shushyk.tv/.MainActivity
 ```
 
 ## Налаштування
@@ -28,8 +28,8 @@ adb -s <TV-LAN-IP>:5555 shell am start -n com.zhuzhyk.tv/.MainActivity
 - Щоб не вводити токен пультом (лише debug-збірка):
 
 ```bash
-adb -s <TV-LAN-IP>:5555 shell am start -n com.zhuzhyk.tv/.MainActivity \
-  --es token <ZHUZHYK_TOKEN> --es host <PC-LAN-IP> --ei port 8000
+adb -s <TV-LAN-IP>:5555 shell am start -n com.shushyk.tv/.MainActivity \
+  --es token <SHUSHYK_TOKEN> --es host <PC-LAN-IP> --ei port 8000
 ```
 
 - Режим розробки «UI з ПК»: `--ez uiFromPc true`. Тоді сторінка вантажиться з
@@ -38,14 +38,14 @@ adb -s <TV-LAN-IP>:5555 shell am start -n com.zhuzhyk.tv/.MainActivity \
 ## Налагодження
 
 ```bash
-adb -s <TV-LAN-IP>:5555 logcat -s ZHUZHYK ZHUZHYK-JS ZHUZHYK-TTS ZHUZHYK-STT
+adb -s <TV-LAN-IP>:5555 logcat -s SHUSHYK SHUSHYK-JS SHUSHYK-TTS SHUSHYK-STT
 ```
 
 Debug-збірка вмикає віддалений DevTools: `chrome://inspect` у Chrome на ПК (TV у тій самій мережі через adb).
 
 ## Міст JS ↔ Android
 
-`window.ZhuzhykNative`: `getConfig()`, `getDeviceInfo()`, `speak(text, lang, id)`, `stopSpeaking()`,
+`window.ShushykNative`: `getConfig()`, `getDeviceInfo()`, `speak(text, lang, id)`, `stopSpeaking()`,
 `listen(lang)`, `stopListening()`, `openSettings()`, `log(level, msg)`.
-Події від Android: `window.zhuzhykNative(type, payload)` — `tts.ready|start|word|done|error`,
+Події від Android: `window.shushykNative(type, payload)` — `tts.ready|start|word|done|error`,
 `stt.ready|begin|level|partial|result|error|end`, `lifecycle`, `config.changed`.

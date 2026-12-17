@@ -1,18 +1,18 @@
-# Жужик / Zhuzhyk AI Server (Windows PC, Docker Desktop).
+# Жужик / Shushyk AI Server (Windows PC, Docker Desktop).
 # Start:  docker compose up -d --build      Logs: docker compose logs -f backend
 # Ready-made images instead of building:  docker compose pull && docker compose up -d
 # The updater service keeps backend + voice on the newest GitHub release (AUTO_UPDATE, UPDATE_REPO in .env).
-# ZHUZHYK_HOST_DIR: leave unset. Only the updater sets it (to this folder's path as Docker sees it), so the
+# SHUSHYK_HOST_DIR: leave unset. Only the updater sets it (to this folder's path as Docker sees it), so the
 # containers it recreates get the same data folders.
-name: zhuzhyk
+name: shushyk
 
 services:
   backend:
-    image: ghcr.io/adminpb/zhuzhyk-backend:${ZHUZHYK_TAG:-latest}
+    image: ghcr.io/adminpb/shushyk-backend:${SHUSHYK_TAG:-latest}
     build:
       context: .
       dockerfile: backend/Dockerfile
-    container_name: zhuzhyk-backend
+    container_name: shushyk-backend
     env_file: .env
     ports:
       - "8000:8000"
@@ -25,20 +25,20 @@ services:
       WEATHER_FILE: /data/weather/state.json
       ALARM_FILE: /data/alarm/alarm.json
     volumes:
-      - ${ZHUZHYK_HOST_DIR:-.}/data/memory:/data/memory   # what Жужик remembers about each person (people.json)
-      - ${ZHUZHYK_HOST_DIR:-.}/data/tts:/data/tts         # Жужик's voice: chosen voice id, casting previews, cached short phrases
-      - ${ZHUZHYK_HOST_DIR:-.}/data/weather:/data/weather # the last weather and the home's place (shown at once after a restart)
-      - ${ZHUZHYK_HOST_DIR:-.}/data/alarm:/data/alarm     # the alarm clock (one alarm, survives a restart)
+      - ${SHUSHYK_HOST_DIR:-.}/data/memory:/data/memory   # what Жужик remembers about each person (people.json)
+      - ${SHUSHYK_HOST_DIR:-.}/data/tts:/data/tts         # Жужик's voice: chosen voice id, casting previews, cached short phrases
+      - ${SHUSHYK_HOST_DIR:-.}/data/weather:/data/weather # the last weather and the home's place (shown at once after a restart)
+      - ${SHUSHYK_HOST_DIR:-.}/data/alarm:/data/alarm     # the alarm clock (one alarm, survives a restart)
       # live frontend: edits show up on a page reload (browser, or the TV with "UI from PC" on)
-      - ${ZHUZHYK_HOST_DIR:-.}/frontend:/srv/frontend:ro
+      - ${SHUSHYK_HOST_DIR:-.}/frontend:/srv/frontend:ro
     # healthcheck is defined in backend/Dockerfile (GET /health)
 
   # Speech-to-text (faster-whisper large-v3 on the GPU) + speaker recognition (voice prints).
   # Internal only: the backend calls it; the TV talks to the backend's /api/stt.
   voice:
-    image: ghcr.io/adminpb/zhuzhyk-voice:${ZHUZHYK_TAG:-latest}
+    image: ghcr.io/adminpb/shushyk-voice:${SHUSHYK_TAG:-latest}
     build: ./voice
-    container_name: zhuzhyk-voice
+    container_name: shushyk-voice
     restart: unless-stopped
     environment:
       VOICE_MATCH_THRESHOLD: "0.5"
@@ -47,7 +47,7 @@ services:
     ports:
       - "127.0.0.1:8001:8001"   # debug access from this PC only
     volumes:
-      - ${ZHUZHYK_HOST_DIR:-.}/data/voice:/data       # voice prints (voices.json) + the last utterances for calibration (clips/)
+      - ${SHUSHYK_HOST_DIR:-.}/data/voice:/data       # voice prints (voices.json) + the last utterances for calibration (clips/)
       - voice-models:/models     # Whisper model cache
     deploy:
       resources:
@@ -61,15 +61,15 @@ services:
   # the running backend, pulls the new backend + voice images and recreates those two containers.
   # It reads the project folder (read-only) and talks to Docker; it never touches .env or data/.
   updater:
-    image: ghcr.io/adminpb/zhuzhyk-updater:${ZHUZHYK_TAG:-latest}
+    image: ghcr.io/adminpb/shushyk-updater:${SHUSHYK_TAG:-latest}
     build: ./updater
-    container_name: zhuzhyk-updater
+    container_name: shushyk-updater
     restart: unless-stopped
     environment:
       AUTO_UPDATE: ${AUTO_UPDATE:-true}
-      UPDATE_REPO: ${UPDATE_REPO:-adminpb/zhuzhyk}
+      UPDATE_REPO: ${UPDATE_REPO:-adminpb/shushyk}
       UPDATE_INTERVAL_MIN: ${UPDATE_INTERVAL_MIN:-30}
-      ZHUZHYK_TAG: ${ZHUZHYK_TAG:-latest}
+      SHUSHYK_TAG: ${SHUSHYK_TAG:-latest}
       GITHUB_TOKEN: ${UPDATE_GITHUB_TOKEN:-}   # optional: only for a higher GitHub API rate limit
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock   # Docker Desktop on Windows/macOS provides it too

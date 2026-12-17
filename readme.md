@@ -1,22 +1,22 @@
-# 🐝 Zhuzhyk / Жужик
+# 🐝 Shushyk / Жужик
 
 <div align="center">
 
-<img alt="Жужик — офіційна емблема" src="docs/assets/zhuzhyk-logo.png" width="420">
+<img alt="Жужик — офіційна емблема" src="docs/assets/shushyk-logo.png" width="420">
 
 ### A warm, bilingual AI companion for Android TV
 
 **🇺🇦 Ukrainian heart • English ready • Home-first • Privacy by design**
 
-[![Release](https://img.shields.io/github/v/release/adminpb/Zhuzhyk?style=for-the-badge&logo=github&color=ffcc33)](https://github.com/adminpb/Zhuzhyk/releases)
-[![CI](https://img.shields.io/github/actions/workflow/status/adminpb/Zhuzhyk/ci.yml?branch=main&style=for-the-badge&logo=github-actions&label=CI&color=4caf50)](https://github.com/adminpb/Zhuzhyk/actions)
+[![Release](https://img.shields.io/github/v/release/adminpb/Shushyk?style=for-the-badge&logo=github&color=ffcc33)](https://github.com/adminpb/Shushyk/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/adminpb/Shushyk/ci.yml?branch=main&style=for-the-badge&logo=github-actions&label=CI&color=4caf50)](https://github.com/adminpb/Shushyk/actions)
 [![License](https://img.shields.io/badge/license-Personal%20Use-blueviolet?style=for-the-badge&logo=opensourceinitiative&logoColor=white)](LICENSE)
 [![Android](https://img.shields.io/badge/Android%20TV-API%2028+-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://developer.android.com/tv)
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=for-the-badge&logo=docker&logoColor=white)](https://www.docker.com/)
 
 **Коротко:** Жужик слухає, розмовляє, пам'ятає, малює емоції на екрані, жартує, прокидається сам і піклується про дім.
 
-**TL;DR:** Zhuzhyk listens, speaks, remembers, animates emotions, tells jokes, wakes itself up, and can help around the home.
+**TL;DR:** Shushyk listens, speaks, remembers, animates emotions, tells jokes, wakes itself up, and can help around the home.
 
 </div>
 
@@ -88,7 +88,7 @@ flowchart LR
 
 ## 🇬🇧 In English
 
-> Zhuzhyk is a small, warm digital house spirit for Android TV: a bilingual AI companion with personality, memory, expressive animation, and a voice of its own.
+> Shushyk is a small, warm digital house spirit for Android TV: a bilingual AI companion with personality, memory, expressive animation, and a voice of its own.
 
 ### ✨ Highlights
 
@@ -109,7 +109,7 @@ flowchart LR
    ```
 2. Set at least:
    ```dotenv
-   ZHUZHYK_TOKEN=replace-with-a-long-random-secret
+   SHUSHYK_TOKEN=replace-with-a-long-random-secret
    OWNER_NAME=Your name
    ELEVENLABS_API_KEY=
    ANTHROPIC_API_KEY=
@@ -131,7 +131,7 @@ flowchart LR
 ### 📦 Repository layout
 
 ```text
-Zhuzhyk/
+Shushyk/
 ├── android/          # Android TV Kotlin application
 ├── backend/          # FastAPI gateway, memory, TTS, updates
 ├── frontend/         # Three.js scene and UI
@@ -153,7 +153,7 @@ Zhuzhyk/
 
 ### 🖼️ Visual identity
 
-Zhuzhyk uses:
+Shushyk uses:
 
 - a warm yellow bumblebee head;
 - soft brown and yellow striped legs and body;
@@ -174,7 +174,7 @@ Zhuzhyk uses:
 
 ## 🏷️ Hashtags
 
-`#Zhuzhyk` `#Жужик` `#AndroidTV` `#AICompanion` `#Threejs` `#FastAPI`
+`#Shushyk` `#Жужик` `#AndroidTV` `#AICompanion` `#Threejs` `#FastAPI`
 `#ElevenLabs` `#ClaudeAI` `#Whisper` `#Docker` `#Kotlin`
 `#UkraineMade` `#MadeInUkraine` `#ЦифровийДомовичок` `#РозумнийДім`
 

@@ -1,4 +1,4 @@
-// ZHUZHYK's repertoire: ways to arrive and leave, things he does when bored, sleep, and movie flashbacks.
+// SHUSHYK's repertoire: ways to arrive and leave, things he does when bored, sleep, and movie flashbacks.
 // Every act is a generator over the stage (see stage.js); `c` is the context built in main.js:
 //   { st, face, head, fx, think(text, ms), aspect(), setState(s) }
 // Entrances end at home; exits end off screen; everything else starts and ends at home.
@@ -129,7 +129,7 @@ export function* poofOut(c) {
 
 const EXITS = [flyOut, rocketUp, sinkDown, shrinkAway, poofOut];
 
-/** Back home fast (the user wants ZHUZHYK): from off screen by a pop or a drop, else a quick glide. */
+/** Back home fast (the user wants SHUSHYK): from off screen by a pop or a drop, else a quick glide. */
 export function* recall(c) {
   const { st, fx, face, head } = c;
   fx.allOff();
@@ -238,7 +238,7 @@ function* sigh(c) {
   yield c.st.wait(3.2);
 }
 
-/** A firefly drifts in, ZHUZHYK follows it with his eyes, it lands on his nose — achoo! */
+/** A firefly drifts in, SHUSHYK follows it with his eyes, it lands on his nose — achoo! */
 export function* firefly(c) {
   const { st, face, head, fx } = c;
   const ff = fx.firefly;
@@ -345,7 +345,7 @@ export function* propeller(c, talk = true) {
 /** The Matrix: green glyph rain, "wake up, Neo", bullet time. */
 export function* matrix(c, talk = true) {
   const { st, face, head, fx } = c;
-  // the trigger: the screen glitches green twice, ZHUZHYK notices
+  // the trigger: the screen glitches green twice, SHUSHYK notices
   fx.on('matrix'); yield st.wait(0.22); fx.off('matrix'); yield st.wait(0.7);
   face.setEmotion('surprised', 2); st.look = { x: 0.7, y: 0.4 };
   fx.on('matrix'); yield st.wait(0.18); fx.off('matrix'); yield st.wait(0.9);
@@ -375,7 +375,7 @@ export function* matrixDodge(c, talk = false) {
   yield st.wait(1.2);
 }
 
-/** E.T.: a full moon, ZHUZHYK flies across it as a silhouette. */
+/** E.T.: a full moon, SHUSHYK flies across it as a silhouette. */
 export function* moon(c, talk = true) {
   const { st, face, head, fx } = c;
   fx.on('moon');                                   // the trigger: the moon rises behind him
@@ -467,7 +467,7 @@ export function* rainDance(c) {
 }
 
 // ------------------------------------------------------------------ mischief
-/** A prank: ZHUZHYK sneaks to the switch, turns the light off (only his eyes glow), giggles, turns it back on. */
+/** A prank: SHUSHYK sneaks to the switch, turns the light off (only his eyes glow), giggles, turns it back on. */
 export function* lightsOff(c, talk = true) {
   const { st, face, fx, head } = c;
   face.setEmotion('playful', 5); face.gesture('look_around');
@@ -511,7 +511,7 @@ export function* fallAsleep(c) {
 }
 
 // ------------------------------------------------------------------ what Claude can ask for (reply.effect)
-// Atmosphere effects start with the words; the rest play right after ZHUZHYK finishes speaking.
+// Atmosphere effects start with the words; the rest play right after SHUSHYK finishes speaking.
 export const REPLY_AMBIENT = { matrix: matrixDodge, rain: rainDance };
 export const REPLY_AFTER = {
   moon: (c) => moon(c, false), hyperspace: (c) => hyperspace(c, false), terminator: (c) => terminator(c, false),
@@ -556,7 +556,7 @@ export class Director {
     this.c = c;
     this.live = false;             // nothing on his own until he has arrived
     this.recent = [];
-    this.afterSpeech = null;       // an act Claude asked for, played when ZHUZHYK stops talking
+    this.afterSpeech = null;       // an act Claude asked for, played when SHUSHYK stops talking
     this.ambient = null;           // an atmosphere effect on during the reply
     this.somberUntil = 0;          // after a sad talk: only gentle antics for a while
     this.calmUntil = 0;            // asked to stop fooling around
@@ -616,7 +616,7 @@ export class Director {
     if (st.busy) return;
     if (!st.home) { st.run(recall(this.c)); return; }    // an act broke off with him away: come back
     const night = isNight();
-    // mood changes are acts of their own, so the viewer sees why ZHUZHYK starts fooling around or nodding off
+    // mood changes are acts of their own, so the viewer sees why SHUSHYK starts fooling around or nodding off
     if (this.mood === 'calm' && this.idle > (night ? 50 : BORED_AFTER_S)) {
       this.mood = 'bored'; this.next = rand(10, 18); st.run(sigh(this.c)); return;
     }

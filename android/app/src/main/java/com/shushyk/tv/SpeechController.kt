@@ -1,4 +1,4 @@
-package com.zhuzhyk.tv
+package com.shushyk.tv
 
 import android.content.Context
 import android.content.Intent
@@ -152,6 +152,6 @@ class SpeechController(private val context: Context, private val emit: (String, 
     }
 
     private companion object {
-        const val TAG = "ZHUZHYK-STT"
+        const val TAG = "SHUSHYK-STT"
     }
 }

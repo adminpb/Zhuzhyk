@@ -24,7 +24,7 @@ import httpx
 from .config import Settings
 from .geo import Geo
 
-log = logging.getLogger("zhuzhyk.weather")
+log = logging.getLogger("shushyk.weather")
 
 API = "https://api.open-meteo.com/v1/forecast"
 CURRENT = ("temperature_2m,apparent_temperature,weather_code,precipitation,rain,showers,snowfall,cloud_cover,"

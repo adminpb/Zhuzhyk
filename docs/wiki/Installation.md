@@ -15,7 +15,7 @@ docker compose up -d --build
 curl http://127.0.0.1:8000/health
 ```
 
-Set `ZHUZHYK_TOKEN`, `ANTHROPIC_API_KEY`, and optionally `ELEVENLABS_API_KEY`.
+Set `SHUSHYK_TOKEN`, `ANTHROPIC_API_KEY`, and optionally `ELEVENLABS_API_KEY`.
 Keep every key only in `.env`.
 
 ## 2. Збірка Android / Android build

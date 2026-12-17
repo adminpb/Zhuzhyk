@@ -1,4 +1,4 @@
-"""ZHUZHYK's brain: one Claude call per user turn, returning a validated AssistantReply."""
+"""SHUSHYK's brain: one Claude call per user turn, returning a validated AssistantReply."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from ..contract import AssistantReply, AvatarState, Emotion, fallback_reply, rep
 from ..voice import WhoSpeaks
 from .persona import build_system_prompt
 
-log = logging.getLogger("zhuzhyk.brain")
+log = logging.getLogger("shushyk.brain")
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 # A long web search can pause the server-side loop; resume it at most this many times.
@@ -43,7 +43,7 @@ class ClaudeBrain:
         self._home = home            # the detected home city (app/geo.py), "" if unknown
         self._clock = clock or (lambda: int(time.time() * 1000))   # NTP-corrected epoch ms (app/ntp.py)
         # Credentials come from ANTHROPIC_API_KEY or an `ant auth login` profile; never from the TV.
-        # A voice turn cannot wait minutes: one retry, then ZHUZHYK says he lost his thought.
+        # A voice turn cannot wait minutes: one retry, then SHUSHYK says he lost his thought.
         self._client = client or anthropic.AsyncAnthropic(timeout=90.0, max_retries=1)
         self._schema = reply_json_schema()
         self._system = build_system_prompt(settings.owner_name, settings.default_language, settings.owner_aliases)

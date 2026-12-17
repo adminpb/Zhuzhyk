@@ -1,4 +1,4 @@
-package com.zhuzhyk.tv
+package com.shushyk.tv
 
 import android.os.Build
 import android.util.Log
@@ -7,10 +7,10 @@ import android.webkit.WebView
 import org.json.JSONObject
 
 /**
- * window.ZhuzhykNative. Methods run on a WebView binder thread, so anything touching
+ * window.ShushykNative. Methods run on a WebView binder thread, so anything touching
  * Android services is posted to the UI thread by the activity.
  */
-class ZhuzhykBridge(private val activity: MainActivity) {
+class ShushykBridge(private val activity: MainActivity) {
 
     @JavascriptInterface
     fun getConfig(): String = activity.prefs.toJson()
@@ -115,6 +115,6 @@ class ZhuzhykBridge(private val activity: MainActivity) {
     }
 
     private companion object {
-        const val TAG = "ZHUZHYK-JS"
+        const val TAG = "SHUSHYK-JS"
     }
 }

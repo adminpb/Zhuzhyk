@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to Zhuzhyk are documented here. The format follows
+All notable changes to Shushyk are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/). The version itself lives in the `VERSION` file.
 
@@ -14,7 +14,7 @@ All notable changes to Zhuzhyk are documented here. The format follows
 ### Added / Додано
 
 - 🐝 Жужик - анімований 3D-джмелик-домовичок для Android TV: міміка, жести, витівки, сон і пробудження.
-  Zhuzhyk - an animated 3D bumblebee companion for Android TV: expressions, gestures, antics, sleep and wake-up.
+  Shushyk - an animated 3D bumblebee companion for Android TV: expressions, gestures, antics, sleep and wake-up.
 - 🗣️ Голосова розмова з Claude, власний голос (ElevenLabs) з рухом губ, розпізнавання мови (Whisper на GPU)
   і голосів людей. Voice chat with Claude, his own voice with lip sync, speech recognition and speaker recognition.
 - 🌦️ Справжня погода, сезонний фон, настінний годинник, календар і будильник.
@@ -24,5 +24,5 @@ All notable changes to Zhuzhyk are documented here. The format follows
 - 🏷️ Версія в кутку екрана (`v.1.0.0`), єдине джерело версії - файл `VERSION`.
   The version in the screen corner (`v.1.0.0`), one source of truth - the `VERSION` file.
 
-[Unreleased]: https://github.com/adminpb/zhuzhyk/compare/v1.0.0...HEAD
-[1.0.0]: https://github.com/adminpb/zhuzhyk/releases/tag/v1.0.0
+[Unreleased]: https://github.com/adminpb/shushyk/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/adminpb/shushyk/releases/tag/v1.0.0

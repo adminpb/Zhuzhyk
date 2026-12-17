@@ -7,10 +7,10 @@ The full source of truth is [API Contract](../api-contract.md).
 REST requests use:
 
 ```text
-Authorization: Bearer <ZHUZHYK_TOKEN>
+Authorization: Bearer <SHUSHYK_TOKEN>
 ```
 
-WebSocket connections use `?token=<ZHUZHYK_TOKEN>`.
+WebSocket connections use `?token=<SHUSHYK_TOKEN>`.
 
 ## Core endpoints
 
@@ -25,5 +25,5 @@ WebSocket connections use `?token=<ZHUZHYK_TOKEN>`.
 
 ## Compatibility
 
-`ZHUZHYK_TOKEN` is temporarily accepted as an alias. New deployments should use
-`ZHUZHYK_TOKEN`.
+`SHUSHYK_TOKEN` is temporarily accepted as an alias. New deployments should use
+`SHUSHYK_TOKEN`.

@@ -74,7 +74,7 @@ export class FaceController {
     this.accent = 0;
     this.fx = { blink: 1, winkR: 1, breath: 0, voice: 0, thinking: 0, forehead: 0, squashVel: 0,
       perk: 0, energy: 1, asym: 0, sleep: 0, listen: 0, emotion: 'neutral', gesture: null, gestureT: 0 };
-    this.gazeOverride = null;   // {x, y} from the stage: look where ZHUZHYK is flying, or at a firefly
+    this.gazeOverride = null;   // {x, y} from the stage: look where SHUSHYK is flying, or at a firefly
   }
 
   setState(state) {

@@ -14,7 +14,7 @@ SHA = "ab" * 32
 
 
 def release(tag="v9.8.7", digest=True, apk_name=None):
-    name = apk_name or f"zhuzhyk-{tag.lstrip('v')}.apk"
+    name = apk_name or f"shushyk-{tag.lstrip('v')}.apk"
     apk = {"name": name, "size": 7_000_000,
            "browser_download_url": f"https://github.com/o/r/releases/download/{tag}/{name}"}
     if digest:
@@ -31,7 +31,7 @@ def make(handler, **kw):
         calls.append(request)
         return handler(request)
 
-    s = Settings(zhuzhyk_token=TOKEN, update_repo="o/r", **kw)
+    s = Settings(shushyk_token=TOKEN, update_repo="o/r", **kw)
     return Updates(s, client=httpx.AsyncClient(transport=httpx.MockTransport(wrapped))), calls
 
 
@@ -47,7 +47,7 @@ def test_latest_release_with_digest():
     u, calls = make(lambda r: httpx.Response(200, json=release(), headers={"etag": '"e1"'}))
     r = asyncio.run(u.latest())
     assert r["version"] == "9.8.7" and r["versionCode"] == 90807
-    assert r["sha256"] == SHA and r["apk_url"].endswith("zhuzhyk-9.8.7.apk")
+    assert r["sha256"] == SHA and r["apk_url"].endswith("shushyk-9.8.7.apk")
     assert r["current"] == APP_VERSION
     assert len(calls) == 1 and calls[0].url.path == "/repos/o/r/releases/latest"
     asyncio.run(u.latest())   # cached: no second request
@@ -57,7 +57,7 @@ def test_latest_release_with_digest():
 def test_sha_from_sums_when_no_digest():
     def handler(r):
         if r.url.path.endswith("SHA256SUMS"):
-            return httpx.Response(200, text=f"{SHA}  zhuzhyk-9.8.7.apk\n{'cd' * 32}  other.apk\n")
+            return httpx.Response(200, text=f"{SHA}  shushyk-9.8.7.apk\n{'cd' * 32}  other.apk\n")
         return httpx.Response(200, json=release(digest=False))
 
     u, _ = make(handler)
@@ -80,7 +80,7 @@ def test_offline_reports_current_and_keeps_last_good():
         return httpx.Response(200, json=release(), headers={"etag": '"e1"'})
 
     now = [1000.0]
-    s = Settings(zhuzhyk_token=TOKEN, update_repo="o/r")
+    s = Settings(shushyk_token=TOKEN, update_repo="o/r")
     u = Updates(s, client=httpx.AsyncClient(transport=httpx.MockTransport(handler)), clock=lambda: now[0])
     r = asyncio.run(u.latest())
     assert r["version"] == APP_VERSION and r["apk_url"] is None
@@ -100,7 +100,7 @@ def test_etag_304_keeps_release():
         return httpx.Response(304) if len(seen) > 1 else httpx.Response(200, json=release(), headers={"etag": '"e1"'})
 
     now = [0.0]
-    s = Settings(zhuzhyk_token=TOKEN, update_repo="o/r")
+    s = Settings(shushyk_token=TOKEN, update_repo="o/r")
     u = Updates(s, client=httpx.AsyncClient(transport=httpx.MockTransport(handler)), clock=lambda: now[0])
     asyncio.run(u.latest())
     now[0] += 7200
@@ -116,7 +116,7 @@ def test_disabled_never_calls_github():
 
 def test_endpoints():
     u, _ = make(lambda r: httpx.Response(200, json=release()))
-    app = create_app(Settings(zhuzhyk_token=TOKEN, serve_frontend=False), updates=u)
+    app = create_app(Settings(shushyk_token=TOKEN, serve_frontend=False), updates=u)
     with TestClient(app) as c:
         assert c.get("/health").json()["version"] == APP_VERSION
         assert c.get("/api/version").json() == {"version": APP_VERSION, "versionCode": version_code(APP_VERSION)}

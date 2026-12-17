@@ -27,7 +27,7 @@ def brain():
 
 @pytest.fixture
 def client(brain):
-    app = create_app(Settings(zhuzhyk_token=TOKEN, serve_frontend=False), brain=brain)
+    app = create_app(Settings(shushyk_token=TOKEN, serve_frontend=False), brain=brain)
     with TestClient(app) as c:
         yield c
 
@@ -173,7 +173,7 @@ class VoiceBrain(FakeBrain):
 
 def _voice_client(known, speakers, owner="Вовчик"):
     brain = VoiceBrain()
-    app = create_app(Settings(zhuzhyk_token=TOKEN, serve_frontend=False, owner_name=owner), brain=brain)
+    app = create_app(Settings(shushyk_token=TOKEN, serve_frontend=False, owner_name=owner), brain=brain)
     c = TestClient(app)
     c.__enter__()
     fake = FakeVoice(known, speakers)
@@ -202,7 +202,7 @@ def test_new_voice_is_tied_to_its_name_after_three_utterances():
     assert fake.enrolled == []                         # name known, only two utterances heard
     _say(c, "люблю малювати", "u3", sid)
     assert fake.enrolled == [("Оля", ("u1", "u2", "u3"))]
-    assert brain.calls[-1][3].just_enrolled == "Оля"   # name was known: ZHUZHYK is told on this very turn
+    assert brain.calls[-1][3].just_enrolled == "Оля"   # name was known: SHUSHYK is told on this very turn
     _say(c, "а що ти вмієш?", "u4", sid)
     assert brain.calls[-1][3].just_enrolled is None
 
@@ -357,7 +357,7 @@ def test_people_memory_keeps_facts_as_data_and_survives_a_corrupt_file(tmp_path)
     assert list(tmp_path.glob("people.corrupt-*.json"))
 
 
-# ---------------------------------------------------------------- ZHUZHYK's voice (ElevenLabs stream)
+# ---------------------------------------------------------------- SHUSHYK's voice (ElevenLabs stream)
 import asyncio
 import base64
 import json
@@ -384,7 +384,7 @@ def _frames(data: bytes):
 
 
 def _speech(tmp_path, handler):
-    s = Settings(zhuzhyk_token=TOKEN, elevenlabs_api_key="k", tts_voice_id="v1", tts_cache_dir=str(tmp_path))
+    s = Settings(shushyk_token=TOKEN, elevenlabs_api_key="k", tts_voice_id="v1", tts_cache_dir=str(tmp_path))
     sp = Speech(s)
     sp.client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     return sp
@@ -469,7 +469,7 @@ def test_speech_sends_only_what_is_heard_and_pauses_after_a_refusal(tmp_path):
 
 
 def test_speech_respects_the_monthly_limit(tmp_path):
-    s = Settings(zhuzhyk_token=TOKEN, elevenlabs_api_key="k", tts_voice_id="v1", tts_cache_dir=str(tmp_path / "c"),
+    s = Settings(shushyk_token=TOKEN, elevenlabs_api_key="k", tts_voice_id="v1", tts_cache_dir=str(tmp_path / "c"),
                  tts_monthly_char_limit=10)
     sp = Speech(s)
     sp.client = httpx.AsyncClient(transport=httpx.MockTransport(lambda req: httpx.Response(200, content=b"")))

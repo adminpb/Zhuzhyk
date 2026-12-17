@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from .config import Settings
 from .contract import clip_alarm_message, normalize_hhmm
 
-log = logging.getLogger("zhuzhyk.alarm")
+log = logging.getLogger("shushyk.alarm")
 
 EXPIRE_MS = 2 * 3600 * 1000    # an alarm this long past its time is over, whether or not the TV said so
 

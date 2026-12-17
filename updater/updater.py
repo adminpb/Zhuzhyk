@@ -1,4 +1,4 @@
-"""Zhuzhyk auto-updater: keeps the PC's backend + voice containers on the newest GitHub release.
+"""Shushyk auto-updater: keeps the PC's backend + voice containers on the newest GitHub release.
 
 Every UPDATE_INTERVAL_MIN minutes it asks GitHub for the latest release of UPDATE_REPO (unauthenticated, with
 ETag so unchanged answers do not count against the 60 requests/hour limit), compares it with the version the
@@ -11,7 +11,7 @@ It never writes to the project folder: .env and data/ are only read by compose, 
 
 Bind mounts: compose resolves ./data/... against the project folder, but the Docker daemon needs the HOST path
 of that folder, not /project. The updater looks up where its own /project mount comes from (docker inspect of
-itself) and hands that path to compose as ZHUZHYK_HOST_DIR, which docker-compose.yml uses for every bind mount.
+itself) and hands that path to compose as SHUSHYK_HOST_DIR, which docker-compose.yml uses for every bind mount.
 """
 
 from __future__ import annotations
@@ -26,10 +26,10 @@ import urllib.error
 import urllib.request
 from datetime import datetime
 
-REPO = os.environ.get("UPDATE_REPO", "adminpb/zhuzhyk").strip().strip("/")
+REPO = os.environ.get("UPDATE_REPO", "adminpb/shushyk").strip().strip("/")
 INTERVAL = max(5, int(os.environ.get("UPDATE_INTERVAL_MIN", "30") or 30)) * 60
 ENABLED = os.environ.get("AUTO_UPDATE", "true").strip().lower() not in ("0", "false", "no", "off")
-TAG = os.environ.get("ZHUZHYK_TAG", "latest").strip() or "latest"
+TAG = os.environ.get("SHUSHYK_TAG", "latest").strip() or "latest"
 SERVICES = os.environ.get("UPDATE_SERVICES", "backend voice").split()
 PROJECT_DIR = os.environ.get("PROJECT_DIR", "/project")
 HEALTH_URL = os.environ.get("BACKEND_HEALTH_URL", "http://backend:8000/health")
@@ -61,7 +61,7 @@ def latest_release() -> tuple[str | None, int]:
     global _etag, _latest
     req = urllib.request.Request(f"https://api.github.com/repos/{REPO}/releases/latest", headers={
         "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
-        "User-Agent": "zhuzhyk-updater"})
+        "User-Agent": "shushyk-updater"})
     if TOKEN:
         req.add_header("Authorization", f"Bearer {TOKEN}")
     if _etag and _latest:
@@ -93,7 +93,7 @@ def latest_release() -> tuple[str | None, int]:
 
 def self_info() -> dict:
     """This container's inspect data (its id is the hostname)."""
-    for ref in (os.environ.get("HOSTNAME", ""), "zhuzhyk-updater"):
+    for ref in (os.environ.get("HOSTNAME", ""), "shushyk-updater"):
         if not ref:
             continue
         p = run("docker", "inspect", ref, timeout=30)
@@ -134,7 +134,7 @@ def running_version(project: str) -> str | None:
 
 
 def compose(project: str, host_dir: str, *args: str) -> subprocess.CompletedProcess:
-    env = {**os.environ, "ZHUZHYK_HOST_DIR": host_dir}
+    env = {**os.environ, "SHUSHYK_HOST_DIR": host_dir}
     return run("docker", "compose", "-p", project, "--project-directory", PROJECT_DIR,
                "-f", f"{PROJECT_DIR}/docker-compose.yml", *args, env=env)
 
@@ -152,21 +152,21 @@ def update(project: str, host_dir: str, version: str) -> bool:
     for _ in range(36):                # up to 3 minutes for the new backend to answer
         time.sleep(5)
         if running_version(project) == version:
-            log(f"done: Zhuzhyk {version} is running")
+            log(f"done: Shushyk {version} is running")
             return True
     log(f"containers recreated, but the backend does not report {version} yet (check: docker compose logs backend)")
     return True
 
 
 def main() -> None:
-    log(f"Zhuzhyk updater: repo {REPO}, every {INTERVAL // 60} min, services {SERVICES}, "
+    log(f"Shushyk updater: repo {REPO}, every {INTERVAL // 60} min, services {SERVICES}, "
         f"auto-update {'ON' if ENABLED else 'OFF'}")
     if not ENABLED:
         log("AUTO_UPDATE=false: nothing to do (sleeping)")
         while True:
             time.sleep(86400)
     if TAG != "latest":
-        log(f"ZHUZHYK_TAG={TAG} pins a version: automatic updates are off (sleeping)")
+        log(f"SHUSHYK_TAG={TAG} pins a version: automatic updates are off (sleeping)")
         while True:
             time.sleep(86400)
     if not os.path.isfile(f"{PROJECT_DIR}/docker-compose.yml"):

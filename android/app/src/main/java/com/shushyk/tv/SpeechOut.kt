@@ -1,11 +1,11 @@
-package com.zhuzhyk.tv
+package com.shushyk.tv
 
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import org.json.JSONObject
 
-/** How ZHUZHYK speaks: his own voice from the PC, or the TV's Google voice when the PC has none. */
+/** How SHUSHYK speaks: his own voice from the PC, or the TV's Google voice when the PC has none. */
 class SpeechOut(context: Context, prefs: Prefs, emit: (String, JSONObject) -> Unit) {
     private val ui = Handler(Looper.getMainLooper())
     private val google = TtsController(context, emit) { prefs.speechRate }
