@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1426">
+  <title>Жужик / Zhuzhyk</title>
+  <meta name="description" content="Жужик — багатомовний AI-компаньйон для Android TV / multilingual AI companion for Android TV">
+  <style>
+    :root { color-scheme: dark; --bg:#090b18; --panel:#111a31; --gold:#ffd45c; --cyan:#48ddf5; --text:#eef7ff; }
+    * { box-sizing:border-box; }
+    body { margin:0; font:16px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--text); background:radial-gradient(circle at 50% 20%,#26345d 0,var(--bg) 58%); }
+    main { width:min(980px,calc(100% - 32px)); margin:auto; padding:48px 0 64px; }
+    .hero { text-align:center; }
+    .hero img { width:min(420px,82vw); height:auto; border-radius:24px; box-shadow:0 24px 70px #0008; }
+    h1 { margin:24px 0 6px; font-size:clamp(42px,8vw,72px); line-height:1; }
+    h1 span { color:var(--gold); }
+    .lead { max-width:720px; margin:14px auto 28px; color:#cbd9e8; font-size:20px; }
+    .badges,.links { display:flex; flex-wrap:wrap; justify-content:center; gap:10px; }
+    .badges span,.links a { border:1px solid #ffffff18; border-radius:999px; padding:8px 12px; background:#ffffff0b; text-decoration:none; color:var(--text); }
+    .links { margin-top:28px; }
+    .links a:hover { border-color:var(--cyan); transform:translateY(-2px); }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:14px; margin-top:44px; }
+    .card { border:1px solid #ffffff12; border-radius:18px; padding:20px; background:linear-gradient(145deg,#ffffff10,#ffffff05); }
+    .card h2 { margin:0 0 8px; color:var(--gold); font-size:18px; }
+    footer { margin-top:44px; text-align:center; color:#91a3ba; }
+  </style>
+</head>
+<body>
+  <main>
+    <section class="hero">
+      <img src="assets/zhuzhyk-logo.png" alt="Жужик / Zhuzhyk">
+      <h1><span>Жужик</span> / Zhuzhyk</h1>
+      <p class="lead">Персональний багатомовний AI-компаньйон для Android TV<br>A personalized, bilingual AI companion for Android TV</p>
+      <div class="badges">
+        <span>Android TV</span><span>Kotlin</span><span>Three.js</span><span>FastAPI</span>
+        <span>Docker</span><span>Claude</span><span>ElevenLabs</span><span>Whisper</span>
+      </div>
+      <div class="links">
+        <a href="https://github.com/adminpb/Zhuzhyk">GitHub</a>
+        <a href="https://github.com/adminpb/Zhuzhyk#readme">README</a>
+        <a href="wiki/Home.md">Wiki mirror</a>
+        <a href="RUNBOOK.md">Runbook</a>
+      </div>
+    </section>
+    <section class="grid">
+      <article class="card"><h2>Живий голос</h2>ElevenLabs streaming і резервний Google TTS на телевізорі.</article>
+      <article class="card"><h2>Точний lip-sync</h2>Кадри F/A/T/Z та точні мітки літер синхронізують аналімацію рота.</article>
+      <article class="card"><h2>Пам'ять</h2>Знайомі голоси, контекст розмов і локальна пам'ять дому.</article>
+      <article class="card"><h2>Емоції й дім</h2>Витівки, погода, годинник, будильник і майбутня інтеграція Smart Home.</article>
+    </section>
+    <footer>© 2026 Volodymyr Havryliuk</footer>
+  </main>
+</body>
+</html>
