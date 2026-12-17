@@ -43,6 +43,15 @@ def _ago(seconds: float) -> str:
     return "вчора" if d == 1 else f"{d} дн. тому"
 
 
+# His side of a saved exchange. "reply" since the rename to Shushyk; older files name the key after the
+# project (lumpi, then zhuzhyk, then shushyk), and a missing key must never break a conversation.
+_REPLY_KEYS = ("reply", "shushyk", "zhuzhyk", "lumpi")
+
+
+def _reply(exchange: dict) -> str:
+    return next((exchange[k] for k in _REPLY_KEYS if k in exchange), "")
+
+
 class PeopleMemory:
     def __init__(self, path: str | Path | None, max_facts: int = 80) -> None:
         self.path = Path(path) if path else None
@@ -101,7 +110,7 @@ class PeopleMemory:
         if not p or not p.get("seen"):
             return "", []
         now = now or time.time()
-        recent = [f"{e['who']}: {e['user']} — ти: {e['shushyk']}" for e in p.get("recent", [])]
+        recent = [f"{e.get('who', name)}: {e.get('user', '')} — ти: {_reply(e)}" for e in p.get("recent", [])]
         return _ago(now - p["seen"]), recent
 
     def remember_exchange(self, name: str, user_text: str, shushyk_text: str) -> None:
@@ -109,7 +118,7 @@ class PeopleMemory:
             p = self._people.setdefault(name, {"facts": []})
             p["seen"] = time.time()
             recent = p.setdefault("recent", [])
-            recent.append({"who": name, "user": clean(user_text, 160), "shushyk": clean(shushyk_text, 160)})
+            recent.append({"who": name, "user": clean(user_text, 160), "reply": clean(shushyk_text, 160)})
             del recent[:-RECENT_EXCHANGES]
             self._save()
 
