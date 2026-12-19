@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="uk"><head><meta charset="utf-8"><title>icon shot</title>
+<!-- Temporary studio for the app icon and TV banner: ?mode=icon (square) or ?mode=banner (16:9). Not shipped. -->
+<style>
+@font-face { font-family: "ShushykBrand"; src: url("fonts/pacifico-brand.woff2") format("woff2"); font-display: block; }
+html,body{margin:0;height:100%;overflow:hidden}
+body{background:
+  radial-gradient(ellipse 60% 55% at var(--gx,50%) 46%, rgba(255,214,120,.85) 0%, rgba(255,170,60,.35) 35%, rgba(0,0,0,0) 70%),
+  radial-gradient(ellipse 120% 100% at 50% 100%, #0f3b2e 0%, #0b2340 55%, #08142a 100%);}
+#snow,#c,#lights{position:absolute;inset:0;width:100vw;height:100vh;display:block}
+#name{position:absolute;font-family:ShushykBrand;color:#ffd54a;text-shadow:0 0 18px rgba(255,190,60,.7),0 4px 0 #7a3b00,0 6px 14px rgba(0,0,0,.6);
+  white-space:nowrap;display:none}
+</style></head>
+<body><canvas id="snow"></canvas><canvas id="lights"></canvas><canvas id="c"></canvas><div id="name">Жужик</div>
+<script type="module">
+import * as THREE from './vendor/three.module.min.js';
+import { ShushykHead } from './src/avatar/head.js';
+import { FaceController } from './src/animation/controller.js';
+const mode = new URLSearchParams(location.search).get('mode') || 'icon';
+const W = innerWidth, H = innerHeight;
+
+// snow and a garland of warm lights along the top
+const sn = document.getElementById('snow'); sn.width = W; sn.height = H;
+const g = sn.getContext('2d');
+const gx = W * 0.5;
+let bgr = g.createRadialGradient(W / 2, H * 1.0, 0, W / 2, H, Math.hypot(W, H) * 0.9);
+bgr.addColorStop(0, '#0f3b2e'); bgr.addColorStop(0.55, '#0b2340'); bgr.addColorStop(1, '#08142a');
+g.fillStyle = bgr; g.fillRect(0, 0, W, H);
+const glow = g.createRadialGradient(gx, H * 0.46, 0, gx, H * 0.46, Math.min(W, H) * 0.62);
+glow.addColorStop(0, 'rgba(255,214,120,.85)'); glow.addColorStop(0.35, 'rgba(255,170,60,.35)'); glow.addColorStop(1, 'rgba(255,170,60,0)');
+g.fillStyle = glow; g.fillRect(0, 0, W, H);
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+for (let i = 0; i < (W * H) / 2600; i++) {
+  const r = 0.6 + rnd() * rnd() * 3.2; g.fillStyle = `rgba(255,255,255,${0.25 + rnd() * 0.6})`;
+  g.beginPath(); g.arc(rnd() * W, rnd() * H, r * W / 512, 0, 7); g.fill();
+}
+const li = document.getElementById('lights'); li.width = W; li.height = H;
+const l = li.getContext('2d'); const sag = H * 0.07, top = H * 0.02;
+const wire = (x) => top + sag * Math.sin(Math.PI * x / W);
+l.strokeStyle = '#1d2b1d'; l.lineWidth = Math.max(1.5, W / 340); l.beginPath();
+for (let x = 0; x <= W; x += 4) l.lineTo(x, wire(x)); l.stroke();
+const cols = ['#ff4d4d', '#ffd23f', '#4dd2ff', '#7dff6b', '#ff7ad9'];
+const n = mode === 'banner' ? 13 : 9;
+for (let i = 0; i < n; i++) {
+  const x = W * (i + 0.5) / n, y = wire(x) + W / 70, c = cols[i % cols.length], rr = W / (mode === 'banner' ? 95 : 60);
+  const gl = l.createRadialGradient(x, y, 0, x, y, rr * 3.2); gl.addColorStop(0, c); gl.addColorStop(1, 'rgba(0,0,0,0)');
+  l.fillStyle = gl; l.beginPath(); l.arc(x, y, rr * 3.2, 0, 7); l.fill();
+  l.fillStyle = '#fff8'; l.beginPath(); l.ellipse(x, y, rr * 0.55, rr * 0.8, 0, 0, 7); l.fill();
+}
+
+const canvas = document.getElementById('c');
+const r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+r.setPixelRatio(2); r.setSize(W, H, false);
+const scene = new THREE.Scene();
+g.drawImage(li, 0, 0);
+const bgTex = new THREE.CanvasTexture(sn); bgTex.colorSpace = THREE.SRGBColorSpace; scene.background = bgTex;
+sn.style.display = li.style.display = 'none';
+const cam = new THREE.PerspectiveCamera(30, W / H, 0.1, 100);
+const head = new ShushykHead({ name: 'high', pixelRatio: 2, segments: 72, particles: 0, antialias: true });
+head.addTo(scene);
+const face = new FaceController();
+const st = { x: 0, y: 0, z: 0, scale: 1, spin: 0, bank: 0, vx: 0, vy: 0, stretchX: 0, stretchY: 0 };
+const name = document.getElementById('name');
+if (mode === 'banner') {
+  cam.position.set(0, 0.75, 6.0); cam.lookAt(0, 0.6, 0);   // no lettering: just him, centred
+} else {
+  cam.position.set(0, 0.9, 5.0); cam.lookAt(0, 0.75, 0);
+}
+window.P = { head, face, st, cam, night: 0 };
+document.fonts.load(`40px ShushykBrand`);
+let last = performance.now();
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const v = face.update(dt);
+  head.setDaylight(P.night);
+  head.apply(v, face.fx, dt, st);
+  r.setClearColor(0x000000, 0);
+  r.render(scene, cam);
+}
+requestAnimationFrame(frame);
+</script></body></html>

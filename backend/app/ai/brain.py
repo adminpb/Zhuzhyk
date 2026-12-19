@@ -224,12 +224,13 @@ class ClaudeBrain:
 
         searches = getattr(getattr(response.usage, "server_tool_use", None), "web_search_requests", 0) or 0
         log.info(
-            "claude model=%s stop=%s in=%s out=%s cache_read=%s searches=%s",
+            "claude model=%s stop=%s in=%s out=%s cache_read=%s cache_write=%s searches=%s",
             response.model,
             response.stop_reason,
             response.usage.input_tokens,
             response.usage.output_tokens,
             getattr(response.usage, "cache_read_input_tokens", None),
+            getattr(response.usage, "cache_creation_input_tokens", None),
             searches,
         )
         if response.stop_reason == "refusal":

@@ -9,6 +9,46 @@ All notable changes to Shushyk are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-19
+
+### Added / Додано
+
+- 🏠 Розумний дім: Жужик бачить пристрої Home Assistant і керує ними голосом, а автоматизації HA можуть
+  попросити його щось сказати (`rest_command` → `/api/announce`). `HA_INCLUDE` / `HA_EXCLUDE` - що він бачить.
+  Smart home: Shushyk sees and runs Home Assistant devices; HA automations can make him speak.
+- 🧹 Пилосос: «попилосось вітальню, два рази» - прибирання вибраних кімнат за мапою Roborock.
+  Robot vacuum: cleans chosen rooms from the Roborock map, with repeats.
+- 💰 Жужик знає, скільки коштує: Anthropic, ElevenLabs і разом, за місяць і за день.
+  Shushyk knows what he costs: Anthropic, ElevenLabs and in total, per month and per day.
+- 🐕 Спільна пам'ять дому: те, що знає вся родина (наприклад, про Сімбу), а не лише один голос.
+  A shared home memory for what the whole family knows.
+- 🎤 Слухає через мікрофон на ПК (ReSpeaker), без пульта; хвильки - лише коли мікрофон відкритий.
+  Listens through a PC microphone; ripples show only while the mic is open.
+- 🎄 Святкове оздоблення: гілочка з кульками, що гойдаються, гірлянда, шапочка; удень він прикрашає домівку.
+  Святкова іконка й банер застосунку.
+  Holiday decorations, a festive app icon and banner.
+- 🎭 Справжні настрої замість постійної радості, голос змінює тон.
+  Real moods instead of constant cheer; the voice follows the tone.
+
+### Changed / Змінено
+
+- ⚡ Модель Claude - Sonnet 5.5 (за замовчуванням), пошук в інтернеті - лише на вимогу, список дому
+  без службових сутностей: кожна репліка вчетверо дешевша.
+  Claude Sonnet 5.5 by default, web search on demand, a leaner house list: each turn costs about a quarter.
+- 💾 Історія розмови обрізається половиною за раз, а не по репліці: кеш Claude не переписується щоразу.
+  Стан пристроїв - лише тих, про які питають. У логах видно запис у кеш.
+  The conversation is trimmed by half at once so Claude's cache is not rewritten every turn;
+  device states only for the devices asked about; cache writes are logged.
+- 🏷️ Zhuzhyk → Shushyk скрізь (старі встановлення працюють).
+  Renamed Zhuzhyk to Shushyk everywhere.
+
+### Fixed / Виправлено
+
+- Не прокидається від свого імені, «почутого» в тиші, і не чує сам себе.
+  No more waking to his name heard in silence or to his own voice.
+- Розмови, що падали на пам'яті, збереженій до перейменування; вуха ПК переживають перезапуск сервера.
+  Conversations failing on memory saved before the rename; the PC ears survive a server restart.
+
 ## [1.0.0] - 2026-12-17
 
 ### Added / Додано
@@ -24,5 +64,6 @@ All notable changes to Shushyk are documented here. The format follows
 - 🏷️ Версія в кутку екрана (`v.1.0.0`), єдине джерело версії - файл `VERSION`.
   The version in the screen corner (`v.1.0.0`), one source of truth - the `VERSION` file.
 
-[Unreleased]: https://github.com/adminpb/shushyk/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/adminpb/shushyk/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/adminpb/shushyk/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/adminpb/shushyk/releases/tag/v1.0.0

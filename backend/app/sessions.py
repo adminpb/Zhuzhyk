@@ -54,8 +54,11 @@ class SessionStore:
         s.history.append({"role": "user", "content": user_text})
         s.history.append({"role": "assistant", "content": assistant_json})
         if len(s.history) > self._max_messages:
-            # Drop whole pairs from the front so the history always starts with a user turn.
-            del s.history[: len(s.history) - self._max_messages]
+            # Full: drop the older half at once (whole pairs, so it still starts with a user turn). Dropping one
+            # pair per turn would change the start of the conversation every turn, and Claude would write the
+            # whole history into its cache again each time; this way it is rewritten once per many turns.
+            keep = max(2, self._max_messages // 4 * 2)
+            del s.history[: len(s.history) - keep]
 
     def _expire(self) -> None:
         cutoff = time.time() - self._ttl
