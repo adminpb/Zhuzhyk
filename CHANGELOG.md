@@ -9,6 +9,17 @@ All notable changes to Zhuzhyk are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-12-19
+
+### Fixed / Виправлено
+
+- 🔐 Оновлення на телевізорі більше не губиться на екрані дозволу. Раніше «Оновити» відкривало список
+  «Невідомі джерела», підказку ховали налаштування, повторне OK вимикало перемикач, а після «Назад» нічого не
+  відбувалось до наступного запуску. Тепер віконце спершу пояснює, що натиснути, підказка висить і поверх
+  налаштувань, а якщо оновлення не встановилось (дозволу нема або встановлення скасоване) - Жужик питає ще раз.
+  The update no longer gets lost on the TV's permission screen: the dialog explains it first, a hint shows over
+  it, and the dialog asks again when nothing was installed.
+
 ## [2.1.0] - 2026-12-19
 
 ### Added / Додано
@@ -114,7 +125,8 @@ All notable changes to Zhuzhyk are documented here. The format follows
 - 🏷️ Версія в кутку екрана (`v.1.0.0`), єдине джерело версії - файл `VERSION`.
   The version in the screen corner (`v.1.0.0`), one source of truth - the `VERSION` file.
 
-[Unreleased]: https://github.com/adminpb/Zhuzhyk/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/adminpb/Zhuzhyk/compare/v2.1.1...HEAD
+[2.1.1]: https://github.com/adminpb/Zhuzhyk/compare/v2.1.0...v2.1.1
 [2.1.0]: https://github.com/adminpb/Zhuzhyk/compare/v2.0.2...v2.1.0
 [2.0.2]: https://github.com/adminpb/Zhuzhyk/compare/v2.0.1...v2.0.2
 [2.0.1]: https://github.com/adminpb/Zhuzhyk/compare/v2.0.0...v2.0.1
