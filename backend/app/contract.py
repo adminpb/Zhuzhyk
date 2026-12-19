@@ -75,6 +75,10 @@ class Command(str, Enum):
     play = "play"                    # antics allowed again
     set_alarm = "set_alarm"          # wake someone at alarm_time (home time, TIMEZONE), saying alarm_message
     cancel_alarm = "cancel_alarm"    # switch the alarm off
+    youtube = "youtube"              # put media_query on YouTube (the TV's YouTube app; SHUSHYK stays in the background)
+    media_pause = "media_pause"      # pause what is playing
+    media_resume = "media_resume"    # go on playing
+    media_close = "media_close"      # stop the video and come back to the screen
 
 
 class Effect(str, Enum):
@@ -147,6 +151,10 @@ class AssistantReply(BaseModel):
     # With command=set_alarm: when ("HH:MM", 24-hour, home time) and the phrase Жужик wakes the person with.
     alarm_time: str = ""
     alarm_message: str = ""
+    # With command=youtube: what to find («мультик про Лунтика», «Океан Ельзи Обійми»).
+    media_query: str = ""
+    # Filled by the server, not the model: the video found for media_query ({video_id, title, channel} or {query}).
+    media: dict[str, Any] = Field(default_factory=dict)
 
     @field_validator("language", mode="before")
     @classmethod
@@ -205,9 +213,10 @@ def reply_json_schema() -> dict[str, Any]:
             "memory_updates": {"type": "array", "items": {"type": "string"}},
             "alarm_time": {"type": "string"},
             "alarm_message": {"type": "string"},
+            "media_query": {"type": "string"},
         },
         "required": ["text", "language", "emotion", "gesture", "effect", "command", "speaking_style", "remember_voice",
-                     "memory_updates", "alarm_time", "alarm_message"],
+                     "memory_updates", "alarm_time", "alarm_message", "media_query"],
         "additionalProperties": False,
     }
 

@@ -40,6 +40,7 @@ from .ntp import RETRY_SECONDS as NTP_RETRY_SECONDS, Ntp
 from .weather import RETRY_SECONDS as WEATHER_RETRY_SECONDS, Weather
 from .updates import Updates
 from .ears import Ears
+from . import youtube
 from .version import APP_VERSION, APP_VERSION_CODE
 
 log = logging.getLogger("shushyk")
@@ -303,7 +304,18 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
         except Exception:  # noqa: BLE001 - memory must never cost the reply
             log.exception("memory update failed")
         await apply_alarm(request_app, reply, person or enrolled_now or "")
+        await apply_media(reply)
         return reply
+
+    async def apply_media(reply) -> None:
+        """youtube: find the video now, so the TV opens it directly (or YouTube's search when nothing was found);
+        without anything to look for the command is dropped and the spoken text stays."""
+        if reply.command != Command.youtube:
+            return
+        reply.media = await youtube.find(reply.media_query)
+        if not reply.media:
+            log.warning("youtube without media_query: ignored")
+            reply.command = Command.none
 
     async def apply_alarm(request_app: FastAPI, reply, who: str) -> None:
         """set_alarm / cancel_alarm from the reply reach the alarm clock and every TV; a set without a usable
