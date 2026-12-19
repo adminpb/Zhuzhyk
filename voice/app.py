@@ -48,14 +48,14 @@ KEEP_CLIPS = int(os.getenv("VOICE_KEEP_CLIPS", "300"))
 CLIPS = DATA / "clips"
 # Whisper's prompt: the names it must spell right (his own and the home owner's). STT_PROMPT overrides it.
 OWNER_NAME = " ".join(os.getenv("OWNER_NAME", "").split())
-def _only_name(text: str) -> bool:
-    words = re.findall(r"\w+", text.lower())
-    return bool(words) and all(w.startswith(("жуж", "жуч")) for w in words)
+# the names in Whisper's prompt and hotwords: on noise it "hears" just them, «Жужик Жужик, Вовчик Жужика Жужика»
+_NAME_STEMS = ("жуж", "жуч", "вовч") + ((OWNER_NAME.lower()[:4],) if len(OWNER_NAME) >= 4 else ())
 
 
-def _repeated(text: str) -> bool:
+def _names(text: str) -> list[str]:
+    """The words of a phrase made only of the prompt's names (his and the owner's); [] if it says anything else."""
     words = re.findall(r"\w+", text.lower())
-    return len(words) >= 2 and len(set(words)) == 1
+    return words if words and all(w.startswith(_NAME_STEMS) for w in words) else []
 
 
 # his name, boosted in the decoder: without it Whisper now and then hears «Жужику» as «з ножику»
@@ -340,9 +340,12 @@ async def transcribe(request: Request, lang: str = "uk"):
     speech_s = len(speech) / SR
     emb_task = asyncio.create_task(asyncio.to_thread(engine.embed, speech)) if speech_s >= MIN_SPEAKER_SECONDS else None
     text = await stt
-    if text and _only_name(text) and (speech_s < 0.35 or (speech_s < 0.8 and _repeated(text))):
-        # his name is boosted in the decoder (HOTWORDS): on near-silence Whisper "hears" just it, «Жужика Жужика»
-        log.info("dropped his name heard in near-silence (%.2fs speech): %r", speech_s, text)
+    names = _names(text) if text else []
+    if names and (len(names) >= 2 or speech_s < 0.35):
+        # the names are boosted in the decoder (prompt, HOTWORDS): on noise Whisper "hears" only them, again and
+        # again («Жужика Жужика», «Жужик Жужик, Вовчик Жужика Жужика»), however long the noise. A real call is one
+        # «Жужику!» or the name with words; names alone, two or more, are dropped.
+        log.info("dropped names alone, heard in noise (%.2fs speech): %r", speech_s, text)
         text = ""
     name, score, uid, scores = None, 0.0, None, {}
     if emb_task is not None:
