@@ -48,6 +48,7 @@ face.onEmotionPop = (e) => {
   if (e === 'happy' || e === 'surprised' || e === 'playful' || e === 'excited' || e === 'love') head.sparkle(e === 'surprised' || e === 'excited' ? 1.2 : 0.8);
 };
 const effects = new Effects(quality);
+effects.win.bee = head.root.position;   // flying past, he sets the holiday bough and its baubles swinging
 effects.addTo(scene);
 const stage = new Stage();
 // an act cut short (someone spoke) lets the tuft go back to its messy self
@@ -220,7 +221,7 @@ function startListening() {
 
 /** Awake and idle with the PC mic: keep listening for his name (a phrase without it is dropped quietly). */
 setInterval(() => {
-  if (state !== 'idle' || listenMode || paused || !greeted || !roomEar() || performance.now() < earRestUntil) return;
+  if (state !== 'idle' || voiceBusy() || listenMode || paused || !greeted || !roomEar() || performance.now() < earRestUntil) return;
   listenMode = 'wake';
   native.listen(lang, 'room');   // the PC mic's room mode: a phrase may pause for a second, as in conversation
 }, 1000);
@@ -254,8 +255,23 @@ function speakable(text, language) {
     .replace(/\bOK\b/g, uk ? 'окей' : 'okay');
 }
 
+// From say() until his voice has finished (and its echo died away) no mic may open: his own voice is
+// generated on the PC first, and for those seconds he is still 'idle', but the room ear must not hear him.
+let talkingSince = 0;
+const voiceBusy = () => talkingSince && performance.now() - talkingSince < 60000;
+// and what he said last: a phrase that comes back through the mic is his own echo, not someone talking to him
+let lastSaid = { words: new Set(), at: 0 };
+const wordsOf = (t) => (t || '').toLowerCase().match(/[\p{L}']+/gu) || [];
+function ownEcho(text) {
+  if (performance.now() - lastSaid.at > 20000) return false;
+  const w = wordsOf(text);
+  return w.length > 0 && w.filter((x) => lastSaid.words.has(x)).length / w.length >= 0.6;
+}
+
 function say(text, language, emotion, gesture) {
   speakingId = `u${Date.now()}`;
+  talkingSince = performance.now();
+  lastSaid = { words: new Set(wordsOf(text)), at: performance.now() };
   if (listenMode && listenMode !== 'push') listenMode = null;   // the TV app closes a hands-free mic while he talks
   if (emotion) face.setEmotion(emotion, 2 + text.length * 0.065);   // the feeling lasts the whole answer
   if (gesture && gesture !== 'none') face.gesture(gesture);
@@ -281,6 +297,9 @@ function speakSilently() {
 
 function finishSpeaking() {
   clearTimeout(speakFallback);
+  talkingSince = 0;
+  lastSaid.at = performance.now();
+  earRestUntil = Math.max(earRestUntil, performance.now() + 900);   // the speaker's tail and the room's echo
   lips.stop();
   face.mouth = null;
   if (state === 'speaking') setState('idle');
@@ -290,7 +309,7 @@ function finishSpeaking() {
   talkUntil = performance.now() + TALK_WINDOW_MS;   // answer him without saying his name again
   if (command) { const cmd = command; command = null; obey(cmd); return; }
   if (!asked && world.offerMorning()) return;   // after the greeting: the morning weather word, once a day
-  setTimeout(startFollow, 350);   // a short pause: the TV speaker's echo must not open the window
+  setTimeout(startFollow, 700);   // a short pause: the TV speaker's echo must not open the window
 }
 
 /** Commands are carried out, not just promised (Вовчик's wishes are law). */
@@ -341,20 +360,26 @@ native.on('stt.processing', () => {
   subtitle(UK.recognizing, 'hint'); face.gesture('look_up');
 });
 // asleep he wakes up only when called by name: the family may go on talking in the room
-// his name wakes him: Жужик (also misheard as Жужік/Жучик)
-const CALLED = /жу+[жч][иіеєы]+к|zhuzh|shushyk/i;
+// his name wakes him: Жужик, and the ways Whisper mishears it from across the room
+// (Жужік, Жучик, Жужжик, Шушик, «ужику», «з ножику»)
+const CALLED = /(^|[^а-яіїєґ])(жу+[жчш]+[иіеєы]+к|в?ужик|ж?ножику|шу[шж]ик|жуджик)|zhuzh|shushyk/i;
 native.on('stt.result', ({ text, utterance_id, speaker }) => {
   face.voice = 0; face.hearing = false;
   const mode = listenMode;
   listenMode = null;
   text = (text || '').trim();
+  if (text && ownEcho(text)) {   // his own voice came back through the mic
+    native.log('info', `heard my own voice: «${text.slice(0, 60)}»`);
+    if (mode === 'wake' && state === 'sleeping') scheduleWake(500);
+    return;
+  }
   if (mode === 'wake' && state === 'sleeping') {
-    if (!CALLED.test(text)) { native.log('info', 'asleep: heard talk, not his name'); scheduleWake(500); return; }
+    if (!CALLED.test(text)) { native.log('info', `asleep: heard talk, not his name: «${text.slice(0, 80)}»`); scheduleWake(500); return; }
     wakeUp();
     director.activity();
   } else if (mode === 'wake') {   // awake, the room ear: only what is meant for him
     wakeFails = 0;
-    if (!CALLED.test(text) && performance.now() > talkUntil) { native.log('info', 'heard talk, not for him'); return; }
+    if (!CALLED.test(text) && performance.now() > talkUntil) { native.log('info', `heard talk, not for him: «${text.slice(0, 80)}»`); return; }
   }
   if (text) sendText(text, utterance_id || null, (speaker && speaker.name) || null);
 });

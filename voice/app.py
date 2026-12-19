@@ -48,6 +48,8 @@ KEEP_CLIPS = int(os.getenv("VOICE_KEEP_CLIPS", "300"))
 CLIPS = DATA / "clips"
 # Whisper's prompt: the names it must spell right (his own and the home owner's). STT_PROMPT overrides it.
 OWNER_NAME = " ".join(os.getenv("OWNER_NAME", "").split())
+# his name, boosted in the decoder: without it Whisper now and then hears «Жужику» as «з ножику»
+HOTWORDS = os.getenv("STT_HOTWORDS", "").strip() or "Жужик Жужику Жужика"
 INITIAL_PROMPT = os.getenv("STT_PROMPT", "").strip() or (f"Жужик, {OWNER_NAME}." if OWNER_NAME else "Жужик.")
 # Whisper sometimes echoes the prompt on near-silence: these alone are not speech.
 _PROMPT_ECHOES = {INITIAL_PROMPT.strip(" .,!"), "Жужик", "Вовчик", "Жужик, Вовчик"} | (
@@ -167,7 +169,7 @@ class Engine:
         with self.gpu_lock:
             segments, _ = self.whisper.transcribe(
                 audio, language=lang, beam_size=5, vad_filter=True,
-                condition_on_previous_text=False, initial_prompt=INITIAL_PROMPT,
+                condition_on_previous_text=False, initial_prompt=INITIAL_PROMPT, hotwords=HOTWORDS,
             )
             text = " ".join(seg.text.strip() for seg in segments).strip()
         if _HALLUCINATIONS.search(text) or not re.search(r"\w", text):

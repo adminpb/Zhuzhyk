@@ -3,6 +3,8 @@
 //   { st, face, head, fx, think(text, ms), aspect(), setState(s) }
 // Entrances end at home; exits end off screen; everything else starts and ends at home.
 
+import { festive } from '../season.js';
+
 const rand = (a, b) => a + Math.random() * (b - a);
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const side = () => (Math.random() < 0.5 ? -1 : 1);
@@ -519,6 +521,53 @@ export const REPLY_AFTER = {
   spin: (c) => spinTrick(c, false), dance, fly_around: (c) => flyAround(c, false), peekaboo: (c) => peekaboo(c, false), firefly,
 };
 
+// ------------------------------------------------------------------ the holidays: pottering about the house
+/** Flies up to the window and hangs one more strand of tinsel on the garland; it stays till the holidays end. */
+function* hangTinsel(c) {
+  const win = c.fx.win;
+  const cx = win.pickTinselX();
+  if (cx === null) { yield* admireDecor(c); return; }
+  const { st, face } = c;
+  const x = clamp(cx * HALF_H * c.aspect(), -3.8, 3.8);
+  face.setEmotion('curious', 9);
+  c.think(pick(['Повішу ще дощику на віконце…', 'Тут дощику бракує.', 'Ще ниточку дощику, і буде як у казці.']), 2600);
+  yield st.to({ x, y: 1.05 }, 2.4, 'inOut');
+  st.look = { x: 0, y: 0.9 };
+  face.gesture('small_wave');
+  win.startTinsel(cx);
+  yield st.wait(2.5);
+  st.look = null;
+  yield st.to({ x: x * 0.55, y: 0.15 }, 1.3, 'inOut');   // back off a little to have a look
+  face.setEmotion('proud', 4);
+  c.think(pick(['Гарно.', 'Ось так краще.', 'Красота.', 'Мені подобається.']), 1800);
+  yield st.wait(2.0);
+  yield st.to({ x: 0, y: 0 }, 1.6, 'inOut');
+}
+
+/** Flies to the fir sprig, looks the baubles over, straightens one. */
+function* admireDecor(c) {
+  const { st, face } = c;
+  const x = clamp(-0.5 * HALF_H * c.aspect(), -3.8, 3.8);
+  face.setEmotion('curious', 8);
+  yield st.to({ x, y: 1.0 }, 2.2, 'inOut');
+  st.look = { x: -0.4, y: 0.8 }; face.gesture('head_tilt');
+  yield st.wait(1.6);
+  face.gesture('small_wave');
+  c.think(pick(['Кульку поправлю…', 'Кульки блищать.', 'Гілочка пахне ялинкою.']), 2200);
+  yield st.wait(2.2);
+  st.look = null; face.setEmotion('happy', 3);
+  yield st.to({ x: 0, y: 0 }, 1.8, 'inOut');
+}
+
+/** The Santa hat slid down again: he pushes it back. */
+function* fixHat(c) {
+  const { st, face } = c;
+  c.think(pick(["Шапочка з'їхала…", 'Поправлю шапочку.']), 2000);
+  face.gesture('head_tilt'); yield st.wait(1.2);
+  face.gesture('small_wave'); face.impulse('squash', 1.2); yield st.wait(1.4);
+  face.setEmotion('happy', 3); yield st.wait(0.8);
+}
+
 // ------------------------------------------------------------------ the director: boredom, sleep, replies
 // Every act has a visible reason (a firefly arrives, rain starts, the moon rises, the screen glitches,
 // the house spirit goes to check the house). The rhythm: a quiet start, then a sigh that he is bored,
@@ -532,6 +581,12 @@ const BORED = [
 ];
 // quiet antics: for the night and after a sad conversation
 const GENTLE = [[firefly, 10], [moon, 6], [tuftPlay, 5], [lookAround, 4], [stretchYawn, 4], [hairSalon, 3]];
+// the holidays: he potters about the decorated house instead of the loud movie antics
+if (festive()) {
+  const LOUD = [matrix, terminator, hyperspace];
+  BORED.splice(0, BORED.length, ...BORED.filter(([f]) => !LOUD.includes(f)), [hangTinsel, 16], [admireDecor, 5], [fixHat, 4]);
+  GENTLE.push([hangTinsel, 8], [admireDecor, 3]);
+}
 const DROWSY = [[yawn, 4], [doze, 5], [stretchYawn, 2]];
 const SLEEP_TALK = [
   'Хр-р-р… м-м… пиріжки…', 'Мур-р… Вовчику…', '…ще п\'ять хвилиночок…', 'Хр-р… пі-у-у…', 'М-м… зірочки…',

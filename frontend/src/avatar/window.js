@@ -152,6 +152,41 @@ uniform vec3 uLight;
 varying vec2 vUv;
 void main() { vec4 t = texture2D(uTex, vUv); gl_FragColor = vec4(t.rgb * uLight, t.a); }
 `;
+// tinsel ("дощик") that Жужик hangs on the garland himself: a quad per strand, a bunch of thin wavy silver
+// threads with glints running down them; it grows down while he hangs it
+const tinselVertex = /* glsl */ `
+attribute vec2 aUv;
+attribute float aGrow;
+attribute float aSeed;
+varying vec2 vUv;
+varying float vGrow;
+varying float vSeed;
+void main() { vUv = aUv; vGrow = aGrow; vSeed = aSeed; gl_Position = vec4(position.xy, 0.0, 1.0); }
+`;
+const tinselFragment = /* glsl */ `
+uniform float uTime;
+uniform vec3 uLight;
+uniform float uNight;
+varying vec2 vUv;
+varying float vGrow;
+varying float vSeed;
+void main() {
+  float a = 0.0, spark = 0.0;
+  for (int i = 0; i < 7; i++) {
+    float fi = float(i);
+    float len = vGrow * (0.8 + 0.2 * fract(sin(fi * 12.9898 + vSeed * 78.233) * 43758.5453));
+    if (vUv.y > len) continue;
+    float x0 = 0.14 + fi * 0.12 + 0.05 * vUv.y * sin(vUv.y * 8.0 + fi * 1.7 + vSeed * 6.0 + uTime * 0.7);
+    float line = smoothstep(0.045, 0.0, abs(vUv.x - x0)) * smoothstep(len, len - 0.04, vUv.y);
+    a = max(a, line);
+    spark += line * pow(0.5 + 0.5 * sin(vUv.y * 55.0 - uTime * 1.6 + fi * 2.3 + vSeed * 10.0), 14.0);
+  }
+  vec3 col = vec3(0.8, 0.84, 0.9) * uLight * (0.7 + 0.3 * uNight) + vec3(1.0) * min(spark, 1.0) * (0.5 + 0.7 * uNight);
+  gl_FragColor = vec4(col * a, a * 0.92);
+}
+`;
+const TINSEL_MAX = 12;
+const TINSEL_KEY = 'shushyk.tinsel';
 const BULB_COLORS = [[1, 0.16, 0.12], [0.2, 0.85, 0.3], [0.28, 0.5, 1], [1, 0.78, 0.18], [1, 0.32, 0.78]];
 
 function canvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
@@ -252,43 +287,94 @@ function paintFrost() {
 }
 
 /** A raindrop with a short wet trail above it: 32x192 (drop at the bottom). */
-// a fir sprig with three glass baubles, hanging from the top rail over the wall calendar
-function paintSprig() {
-  const W = 512, H = 288, c = canvas(W, H), g = c.getContext('2d'), r = rng(7);
-  const stem = (t) => [20 + t * 470, 34 + t * 70 + Math.sin(t * 3.1) * 14];
-  const needles = (x0, y0, x1, y1, n, len) => {
-    for (let i = 0; i < n; i++) {
-      const t = r(), x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t, a = Math.atan2(y1 - y0, x1 - x0);
-      for (const side of [-1, 1]) {
-        const ang = a + side * (0.9 + r() * 0.5) + 0.35, L = len * (0.7 + r() * 0.5);
-        g.strokeStyle = ['#173f24', '#1f5230', '#2a6a3b', '#3d8650'][Math.floor(r() * 4)];
-        g.lineWidth = 2.6; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(ang) * L, y + Math.sin(ang) * L); g.stroke();
-      }
-    }
-  };
+// the strands hung so far this holiday season (December 1 .. January 14): kept in the page's storage
+function seasonId(d = new Date()) { return String(d.getMonth() === 11 ? d.getFullYear() : d.getFullYear() - 1); }
+function loadTinsel() {
+  try {
+    const v = JSON.parse(localStorage.getItem(TINSEL_KEY) || 'null');
+    if (!v || v.season !== seasonId() || !Array.isArray(v.strands)) return [];
+    return v.strands.slice(0, TINSEL_MAX).map((t) => ({ x: +t.x, len: +t.len, seed: +t.seed, grow: 1 }));
+  } catch { return []; }
+}
+function saveTinsel(strands) {
+  try {
+    localStorage.setItem(TINSEL_KEY, JSON.stringify({ season: seasonId(),
+      strands: strands.filter((t) => t.grow >= 1).map(({ x, len, seed }) => ({ x, len, seed })) }));
+  } catch { /* storage full or off: the tinsel just does not survive a reload */ }
+}
+
+// a long fluffy fir bough along the top of the window (painted once), its ends tapering off naturally
+const BOUGH_W = 2048, BOUGH_H = 150;
+const boughStem = (x) => 34 + Math.sin((x / BOUGH_W) * Math.PI) * 22 + Math.sin(x * 0.011) * 5;   // px, sags a little
+function paintBough(low) {
+  const W = BOUGH_W, H = BOUGH_H, c = canvas(W, H), g = c.getContext('2d'), r = rng(7);
+  const taper = (x) => { const e = Math.min(x, W - x) / (W * 0.14); return e >= 1 ? 1 : e * e * (3 - 2 * e); };
+  const x0 = 26, x1 = W - 26;
   g.lineCap = 'round';
-  // twigs off the main stem
   const twigs = [];
-  for (let i = 0; i < 7; i++) {
-    const t = 0.1 + i * 0.12, [x, y] = stem(t), side = i % 2 ? 1 : -1;
-    twigs.push([x, y, x + 60 + r() * 40, y + side * (30 + r() * 20) + 12]);
+  const step = low ? 30 : 22;
+  for (let x = x0 + 10; x < x1 - 10; x += step * (0.8 + r() * 0.4)) {
+    const k = 0.3 + 0.7 * taper(x);
+    for (const sd of [-1, 1]) {
+      const len = (60 + r() * 50) * k, ang = (sd < 0 ? -0.5 : 0.55) + (r() - 0.5) * 0.5;
+      const dir = x < W / 2 ? -1 : 1;
+      twigs.push([x, boughStem(x), Math.cos(ang) * len * 0.7 * dir + (r() - 0.5) * 20 * k, Math.sin(ang) * len + 8 * k, k]);
+    }
   }
-  g.strokeStyle = '#5a3a22'; g.lineWidth = 6;
-  g.beginPath(); for (let i = 0; i <= 30; i++) { const [x, y] = stem(i / 30); i ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke();
-  g.lineWidth = 3; for (const [x0, y0, x1, y1] of twigs) { g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); }
-  for (let i = 0; i < 30; i++) { const [x0, y0] = stem(i / 30), [x1, y1] = stem((i + 1) / 30); needles(x0, y0, x1, y1, 9, 26); }
-  for (const [x0, y0, x1, y1] of twigs) needles(x0, y0, x1, y1, 16, 20);
-  // baubles on threads
-  for (const [t, drop, rad, col, dark] of [[0.3, 92, 34, '#e0262c', '#6e0a10'], [0.58, 118, 30, '#f2c230', '#8a5a08'], [0.84, 80, 26, '#2f62e8', '#0c2470']]) {
-    const [x, y] = stem(t), cy = y + drop;
-    g.strokeStyle = '#d9c58a'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x, y); g.lineTo(x, cy - rad - 6); g.stroke();
-    g.fillStyle = '#c9a646'; g.fillRect(x - 7, cy - rad - 8, 14, 10);
-    const gr = g.createRadialGradient(x - rad * 0.35, cy - rad * 0.4, rad * 0.08, x, cy, rad);
-    gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.18, col); gr.addColorStop(0.85, dark); gr.addColorStop(1, dark);
-    g.fillStyle = gr; g.beginPath(); g.arc(x, cy, rad, 0, Math.PI * 2); g.fill();
+  // the very tips: a few short shoots past the end of the stem
+  for (const [x, dir] of [[x0, -1], [x1, 1]]) for (let i = 0; i < 3; i++) twigs.push([x, boughStem(x), dir * (18 + r() * 16), (r() - 0.5) * 18, 0.35]);
+  const needleLayer = (cols, width, lenK, density, alpha) => {
+    g.lineWidth = width; g.globalAlpha = alpha;
+    const along = (xa, ya, dx, dy, n, k) => {
+      const l = Math.hypot(dx, dy) || 1, ux = dx / l, uy = dy / l;
+      for (let i = 0; i < n; i++) {
+        const t = r(), x = xa + dx * t, y = ya + dy * t, L = (12 + r() * 11) * lenK * (1 - 0.4 * t) * (0.45 + 0.55 * k);
+        for (const sd of [-1, 1]) {
+          const ang = Math.atan2(uy, ux) + sd * (0.75 + r() * 0.45) + 0.25;
+          g.strokeStyle = cols[Math.floor(r() * cols.length)];
+          g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(ang) * L, y + Math.sin(ang) * L); g.stroke();
+        }
+      }
+    };
+    for (let x = x0; x < x1; x += 12) { const k = taper(x); along(x, boughStem(x), 12, boughStem(x + 12) - boughStem(x), Math.round(4 * density * (0.3 + 0.7 * k)), k); }
+    for (const [x, y, dx, dy, k] of twigs) along(x, y, dx, dy, Math.round((Math.hypot(dx, dy) / 3) * density), k);
+  };
+  g.strokeStyle = '#4a2f1c';
+  for (let x = x0; x < x1; x += 8) { g.lineWidth = 2 + 5 * taper(x); g.beginPath(); g.moveTo(x, boughStem(x)); g.lineTo(x + 8, boughStem(x + 8)); g.stroke(); }
+  g.lineWidth = 2.5; for (const [x, y, dx, dy] of twigs) { g.beginPath(); g.moveTo(x, y); g.lineTo(x + dx, y + dy); g.stroke(); }
+  const d = low ? 0.6 : 1;
+  needleLayer(['#0c2214', '#102a19', '#14301d'], 3.2, 1.15, d, 1);              // deep shade inside
+  needleLayer(['#1a4527', '#1f5230', '#245a35', '#2b5f4a'], 2.4, 1.0, d, 1);    // the body, a touch of blue
+  needleLayer(['#2f6e3e', '#3a7d47', '#4c8f59'], 1.8, 0.8, d * 0.7, 0.95);      // lit needles
+  needleLayer(['#7fb07a', '#a6c99a'], 1.2, 0.45, d * 0.35, 0.8);                // bright young tips
+  g.globalAlpha = 1;
+  for (const x of [W * 0.3, W * 0.71]) {                                        // two cones
+    const y = boughStem(x) + 16;
+    g.fillStyle = '#6b4424'; g.beginPath(); g.ellipse(x, y, 9, 17, 0.2, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#3e2512'; g.lineWidth = 1.5;
+    for (let k = -12; k <= 12; k += 6) { g.beginPath(); g.moveTo(x - 8, y + k); g.lineTo(x + 8, y + k + 3); g.stroke(); }
   }
   return c;
 }
+
+// glass baubles: one atlas cell (64×160) per colour: the thread from the top, the cap, the ball at the bottom
+const BAUBLE_COLS = [['#e0262c', '#6e0a10'], ['#f2c230', '#8a5a08'], ['#2f62e8', '#0c2470'], ['#c22a8f', '#560a3c']];
+const BALL_AT = 130 / 160;   // the ball's centre along the cell, from the top
+function paintBaubles() {
+  const c = canvas(256, 160), g = c.getContext('2d');
+  BAUBLE_COLS.forEach(([col, dark], i) => {
+    const x = i * 64 + 32, cy = 130, rad = 26;
+    g.strokeStyle = '#d9c58a'; g.lineWidth = 1.6; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, cy - rad - 6); g.stroke();
+    g.fillStyle = '#c9a646'; g.fillRect(x - 6, cy - rad - 8, 12, 9);
+    const gr = g.createRadialGradient(x - rad * 0.35, cy - rad * 0.4, rad * 0.08, x, cy, rad);
+    gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.18, col); gr.addColorStop(0.85, dark); gr.addColorStop(1, dark);
+    g.fillStyle = gr; g.beginPath(); g.arc(x, cy, rad, 0, Math.PI * 2); g.fill();
+  });
+  return c;
+}
+// where they hang: clip x, colour, size (quad height in clip y); none under the weather card on the right
+const BAUBLES = [[-0.6, 0, 0.23], [-0.47, 1, 0.19], [-0.33, 2, 0.25], [-0.17, 3, 0.21], [-0.02, 0, 0.19], [0.13, 1, 0.24], [0.28, 2, 0.2]];
+const BOUGH_COLS = 32;
 
 function paintDrop() {
   const W = 32, H = 192, c = canvas(W, H), g = c.getContext('2d');
@@ -393,24 +479,145 @@ export class WindowFrame {
     this.wireU = { uLight: this.bulbU.uLight };
     this.wire = new THREE.Line(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ vertexShader: wireVertex, fragmentShader: wireFragment, uniforms: this.wireU, transparent: true, depthTest: false, depthWrite: false }));
     this.wire.renderOrder = -6.5; this.wire.frustumCulled = false; this.wire.visible = false;
-    const sg = new THREE.BufferGeometry();
-    sg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(12), 3));
-    sg.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([0, 1, 1, 1, 0, 0, 1, 0]), 2));
-    sg.setIndex([0, 2, 1, 2, 3, 1]);
+    // the bough: a strip of columns that give way when Жужик brushes past (springs), baubles on pendulums
+    const nc = BOUGH_COLS, sg = new THREE.BufferGeometry(), suv = new Float32Array((nc + 1) * 4), sidx = [];
+    for (let j = 0; j <= nc; j++) { suv.set([j / nc, 1, j / nc, 0], j * 4); }
+    for (let j = 0; j < nc; j++) { const v = j * 2; sidx.push(v, v + 1, v + 2, v + 1, v + 3, v + 2); }
+    sg.setAttribute('position', new THREE.BufferAttribute(new Float32Array((nc + 1) * 6), 3));
+    sg.setAttribute('uv', new THREE.BufferAttribute(suv, 2));
+    sg.setIndex(sidx);
     this.sprigU = { uTex: { value: null }, uLight: this.bulbU.uLight };
-    this.sprig = new THREE.Mesh(sg, new THREE.ShaderMaterial({ vertexShader: spriteVertex, fragmentShader: spriteFragment, uniforms: this.sprigU, transparent: true, depthTest: false, depthWrite: false }));
+    const spriteMat = (u) => new THREE.ShaderMaterial({ vertexShader: spriteVertex, fragmentShader: spriteFragment, uniforms: u, transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
+    this.sprig = new THREE.Mesh(sg, spriteMat(this.sprigU));
     this.sprig.renderOrder = -7; this.sprig.frustumCulled = false; this.sprig.visible = false;
+    this.cols = Array.from({ length: nc + 1 }, () => ({ dx: 0, dy: 0, vx: 0, vy: 0 }));
+    const nb = BAUBLES.length, bgeo = new THREE.BufferGeometry(), buv = new Float32Array(nb * 8);
+    BAUBLES.forEach(([, ci], i) => { const u0 = ci * 0.25, u1 = u0 + 0.25; buv.set([u0, 0, u1, 0, u0, 1, u1, 1], i * 8); });
+    bgeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(nb * 12), 3));
+    bgeo.setAttribute('uv', new THREE.BufferAttribute(buv, 2));
+    bgeo.setIndex(quadIndex(nb));
+    this.baubleU = { uTex: { value: null }, uLight: this.bulbU.uLight };
+    this.baubles = new THREE.Mesh(bgeo, spriteMat(this.baubleU));
+    this.baubles.renderOrder = -6.9; this.baubles.frustumCulled = false; this.baubles.visible = false;
+    this.swing = BAUBLES.map(() => ({ a: 0, w: 0 }));
+    this.bee = null;          // Жужик's position (a live Vector3 from main.js): he sets the bough swinging
+    this.beePrev = null;
+    this.bough = null;        // layout: { xa, xb, top, h }
+    const tg = new THREE.BufferGeometry(), tn = TINSEL_MAX;
+    tg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(tn * 12), 3));
+    tg.setAttribute('aUv', new THREE.BufferAttribute(new Float32Array(tn * 8), 2));
+    tg.setAttribute('aGrow', new THREE.BufferAttribute(new Float32Array(tn * 4), 1));
+    tg.setAttribute('aSeed', new THREE.BufferAttribute(new Float32Array(tn * 4), 1));
+    tg.setIndex(quadIndex(tn));
+    this.tinselU = { uTime: this.bulbU.uTime, uLight: this.bulbU.uLight, uNight: this.bulbU.uNight };
+    this.tinsel = new THREE.Mesh(tg, new THREE.ShaderMaterial({
+      vertexShader: tinselVertex, fragmentShader: tinselFragment, uniforms: this.tinselU, transparent: true, depthTest: false, depthWrite: false,
+      blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    }));
+    this.tinsel.renderOrder = -6.8; this.tinsel.frustumCulled = false; this.tinsel.visible = false;
+    this.strands = this.festive ? loadTinsel() : [];   // [{x, len, seed, grow}]
+    this.wireY = null;
 
     this.level = { frost: 0, mist: 0, drops: 0 };
     this.time = 0;
   }
 
-  get meshes() { return [this.frame, this.frost, this.mist, this.drops, this.sprig, this.wire, this.bulbs]; }
+  get meshes() { return [this.frame, this.frost, this.mist, this.drops, this.sprig, this.baubles, this.tinsel, this.wire, this.bulbs]; }
+
+  // ---- tinsel: Жужик hangs it strand by strand (acts.js); it stays until the holidays are over
+  tinselFull() { return this.strands.length >= TINSEL_MAX; }
+
+  /** A clip-space x on the glass for the next strand: off the mullions, apart from the others; null when full. */
+  pickTinselX() {
+    if (!this.festive || this.tinselFull() || !this.layout) return null;
+    const { mx, post } = this.layout;
+    for (let i = 0; i < 40; i++) {
+      const x = -1 + post + 0.06 + Math.random() * (2 - 2 * post - 0.12);
+      if (mx.some((m) => Math.abs(x - m) < 0.08)) continue;
+      if (this.strands.some((t) => Math.abs(x - t.x) < 0.1)) continue;
+      return x;
+    }
+    return null;
+  }
+
+  /** Starts a strand growing down from the garland (it finishes and is saved on its own). */
+  startTinsel(x) {
+    if (this.tinselFull()) return;
+    this.strands.push({ x, len: 0.28 + Math.random() * 0.3, seed: Math.random(), grow: 0 });
+    this.layoutTinsel();
+  }
+
+  layoutTinsel() {
+    if (!this.wireY) return;
+    const g = this.tinsel.geometry, P = g.attributes.position.array, U = g.attributes.aUv.array;
+    const G = g.attributes.aGrow.array, S = g.attributes.aSeed.array, w = 0.02;
+    this.strands.forEach((t, i) => {
+      const top = this.wireY(t.x) - 0.004, bot = top - t.len;
+      P.set([t.x - w, top, 0, t.x + w, top, 0, t.x - w, bot, 0, t.x + w, bot, 0], i * 12);
+      U.set([0, 0, 1, 0, 0, 1, 1, 1], i * 8);
+      G.fill(t.grow, i * 4, i * 4 + 4); S.fill(t.seed, i * 4, i * 4 + 4);
+    });
+    g.setDrawRange(0, this.strands.length * 6);
+    for (const a of ['position', 'aUv', 'aGrow', 'aSeed']) g.attributes[a].needsUpdate = true;
+  }
+
+  /** Where the bough is now: its columns bent by their springs (top edge held by the rail, bottom free). */
+  moveBough(aspect) {
+    const b = this.bough, P = this.sprig.geometry.attributes.position.array, nc = BOUGH_COLS;
+    for (let j = 0; j <= nc; j++) {
+      const x = b.xa + (b.xb - b.xa) * j / nc, c = this.cols[j];
+      P.set([x + c.dx * 0.3 / aspect, b.top + c.dy * 0.3, 0, x + c.dx / aspect, b.top - b.h + c.dy, 0], j * 6);
+    }
+    this.sprig.geometry.attributes.position.needsUpdate = true;
+    // baubles: each hangs from the stem at its x, swinging on its thread
+    const B = this.baubles.geometry.attributes.position.array;
+    BAUBLES.forEach(([bx, , L], i) => {
+      const t = (bx - b.xa) / (b.xb - b.xa), j = Math.min(nc, Math.max(0, Math.round(t * nc))), c = this.cols[j];
+      const px = bx * aspect + c.dx * 0.6, py = b.top - b.h * (boughStem(t * BOUGH_W) / BOUGH_H) + c.dy * 0.6;
+      const a = this.swing[i].a, cs = Math.cos(a), sn = Math.sin(a), w = L * 0.4 * 0.5;
+      const corner = (lx, ly) => [(px + lx * cs - ly * sn) / aspect, py + lx * sn + ly * cs, 0];
+      B.set([...corner(-w, -L), ...corner(w, -L), ...corner(-w, 0), ...corner(w, 0)], i * 12);
+    });
+    this.baubles.geometry.attributes.position.needsUpdate = true;
+  }
+
+  /** Springs and pendulums: Жужик flying close pushes the bough his way and knocks the baubles. */
+  physics(dt, aspect) {
+    if (!this.bough) return;
+    dt = Math.min(dt, 0.05);
+    let bx = 99, by = 99, vx = 0, vy = 0;
+    if (this.bee) {
+      const p = this.project(this.bee, aspect);
+      bx = p.x * aspect; by = p.y;
+      if (this.beePrev) { vx = clampV((bx - this.beePrev[0]) / dt); vy = clampV((by - this.beePrev[1]) / dt); }
+      this.beePrev = [bx, by];
+    }
+    const b = this.bough, nc = BOUGH_COLS, R = 0.62;
+    for (let j = 0; j <= nc; j++) {
+      const c = this.cols[j], x = (b.xa + (b.xb - b.xa) * j / nc) * aspect, y = b.top - b.h * 0.6;
+      const d = Math.hypot(bx - x, by - y), f = d < R ? (1 - d / R) ** 2 : 0;
+      c.vx += (-60 * c.dx - 5 * c.vx + 0.35 * vx * f) * dt;
+      c.vy += (-60 * c.dy - 5 * c.vy + 0.35 * vy * f) * dt;
+      c.dx = Math.max(-0.05, Math.min(0.05, c.dx + c.vx * dt));
+      c.dy = Math.max(-0.05, Math.min(0.05, c.dy + c.vy * dt));
+    }
+    BAUBLES.forEach(([x0, , L], i) => {
+      const s = this.swing[i], t = (x0 - b.xa) / (b.xb - b.xa), c = this.cols[Math.round(t * nc)];
+      const px = x0 * aspect, py = b.top - b.h * (boughStem(t * BOUGH_W) / BOUGH_H);
+      const cx = px + Math.sin(s.a) * L * BALL_AT, cy = py - Math.cos(s.a) * L * BALL_AT;
+      const d = Math.hypot(bx - cx, by - cy), f = d < R * 0.8 ? 1 - d / (R * 0.8) : 0;
+      // gravity, air, the bough jerking the thread, and Жужик brushing past (his speed, and a nudge away)
+      s.w += (-(20 / (L * 4)) * Math.sin(s.a) - 0.9 * s.w - c.vx * 6 + vx * f * 3 + Math.sign(cx - bx) * f * 4) * dt;
+      s.a = Math.max(-1.1, Math.min(1.1, s.a + s.w * dt));
+    });
+    this.moveBough(aspect);
+  }
 
   /** The garland: scallops along the top rail, bulbs hanging from the wire; the sprig over the left mullion. */
   buildFestive(aspect, mx, yTop, post) {
     const x0 = -1 + post, x1 = 1 - post, n = Math.max(4, Math.round((x1 - x0) / 0.24)), w = (x1 - x0) / n, sag = 0.05;
-    const wireY = (x) => { const t = ((x - x0) / w) % 1; return yTop - 0.012 - sag * Math.sin(Math.PI * t); };
+    const wireY = (x) => { const t = (((x - x0) / w) % 1 + 1) % 1; return yTop - 0.012 - sag * Math.sin(Math.PI * t); };
+    this.wireY = wireY;
     const pts = [];
     for (let i = 0; i <= n * 12; i++) { const x = x0 + (x1 - x0) * i / (n * 12); pts.push(new THREE.Vector3(x, wireY(Math.min(x, x1 - 1e-6)), 0)); }
     this.wire.geometry.setFromPoints(pts);
@@ -428,10 +635,11 @@ export class WindowFrame {
     }
     this.bulbs.geometry.setDrawRange(0, k * 6);
     for (const a of ['position', 'aColor', 'aPhase']) this.bulbs.geometry.attributes[a].needsUpdate = true;
-    // sprig: 512×288 texture, about a sixth of the screen wide, its stem along the top rail
-    const h = 0.36, wd = h * (512 / 288) / aspect, cx = mx[0], top = yTop + 0.035;
-    this.sprig.geometry.attributes.position.array.set([cx - wd * 0.22, top, 0, cx + wd * 0.78, top, 0, cx - wd * 0.22, top - h, 0, cx + wd * 0.78, top - h, 0]);
-    this.sprig.geometry.attributes.position.needsUpdate = true;
+    // the bough: from just right of the logo to the right post, hanging from the top rail
+    const xa = -0.72, xb = 0.97;
+    this.bough = { xa, xb, top: yTop + 0.04, h: (xb - xa) * aspect * (BOUGH_H / BOUGH_W) };
+    this.moveBough(aspect);
+    this.layoutTinsel();
   }
 
   /** Clip-space x of a world point seen by the scene camera. */
@@ -518,13 +726,23 @@ export class WindowFrame {
     G.set(0.34 * n * k, 0.2 * n * k, 0.08 * n * k);
 
     // glass: ease levels (frost creeps slowly, rain comes and goes in seconds)
-    this.sprig.visible = this.wire.visible = this.bulbs.visible = this.festive;
+    this.sprig.visible = this.baubles.visible = this.wire.visible = this.bulbs.visible = this.festive;
     if (this.festive) {
-      if (!this.sprigU.uTex.value) this.sprigU.uTex.value = tex(paintSprig());
+      if (!this.sprigU.uTex.value) { this.sprigU.uTex.value = tex(paintBough(this.low)); this.baubleU.uTex.value = tex(paintBaubles()); }
+      this.physics(dt, s.aspect);
       this.bulbU.uLight.value.copy(L);
       this.bulbU.uNight.value = n;
       this.bulbU.uTime.value = this.time;
-    }
+      this.tinsel.visible = this.strands.length > 0;
+      const growing = this.strands.findIndex((t) => t.grow < 1);
+      if (growing >= 0) {
+        const t = this.strands[growing];
+        t.grow = Math.min(1, t.grow + dt / 2.2);
+        this.tinsel.geometry.attributes.aGrow.array.fill(t.grow, growing * 4, growing * 4 + 4);
+        this.tinsel.geometry.attributes.aGrow.needsUpdate = true;
+        if (t.grow >= 1) saveTinsel(this.strands);
+      }
+    } else this.tinsel.visible = false;
 
     lv.frost = ease(lv.frost, s.frost, dt * 0.06);
     lv.mist = ease(lv.mist, s.mist, dt * 0.15);
@@ -558,6 +776,7 @@ export class WindowFrame {
 
 // ------------------------------------------------------------------ geometry helpers
 const lerp = (a, b, t) => a + (b - a) * t;
+const clampV = (v) => Math.max(-6, Math.min(6, v));
 const ease = (v, t, k) => v + (t - v) * Math.min(1, k);
 function quadIndex(count) {
   const idx = new Uint16Array(count * 6);
