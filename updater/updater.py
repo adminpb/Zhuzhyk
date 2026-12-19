@@ -1,6 +1,6 @@
 """Zhuzhyk auto-updater: keeps the PC's backend + voice containers on the newest GitHub release.
 
-Every UPDATE_INTERVAL_MIN minutes it asks GitHub for the latest release of UPDATE_REPO (unauthenticated, with
+Once, when it starts (that is, when the PC and Docker start), it asks GitHub for the latest release of UPDATE_REPO (unauthenticated, with
 ETag so unchanged answers do not count against the 60 requests/hour limit), compares it with the version the
 running backend reports (/health), and when the release is newer runs
 
@@ -27,7 +27,11 @@ import urllib.request
 from datetime import datetime
 
 REPO = os.environ.get("UPDATE_REPO", "adminpb/zhuzhyk").strip().strip("/")
-INTERVAL = max(5, int(os.environ.get("UPDATE_INTERVAL_MIN", "30") or 30)) * 60
+# 0 (the default): check once, when the updater starts, and not again until the next start. N > 0: every N minutes.
+MINUTES = int(os.environ.get("UPDATE_INTERVAL_MIN", "0") or 0)
+ONCE = MINUTES <= 0
+INTERVAL = max(5, 10 if ONCE else MINUTES) * 60   # once: how soon to try again when GitHub or the pull failed
+ONCE_TRIES = 6                                     # once: give up after this many failed tries (about an hour)
 ENABLED = os.environ.get("AUTO_UPDATE", "true").strip().lower() not in ("0", "false", "no", "off")
 TAG = os.environ.get("ZHUZHYK_TAG", "latest").strip() or "latest"
 SERVICES = os.environ.get("UPDATE_SERVICES", "backend voice").split()
@@ -159,7 +163,7 @@ def update(project: str, host_dir: str, version: str) -> bool:
 
 
 def main() -> None:
-    log(f"Zhuzhyk updater: repo {REPO}, every {INTERVAL // 60} min, services {SERVICES}, "
+    log(f"Zhuzhyk updater: repo {REPO}, {'once at start' if ONCE else f'every {INTERVAL // 60} min'}, services {SERVICES}, "
         f"auto-update {'ON' if ENABLED else 'OFF'}")
     if not ENABLED:
         log("AUTO_UPDATE=false: nothing to do (sleeping)")
@@ -183,8 +187,10 @@ def main() -> None:
     log(f"compose project '{project}', host folder {host_dir}")
 
     time.sleep(int(os.environ.get("UPDATE_FIRST_DELAY_S", "90")))   # let the stack settle after a start
-    failures = 0
+    failures = tries = 0
     while True:
+        tries += 1
+        settled = False   # once: this start's check is over (up to date, updated, or nothing to compare)
         latest, wait = latest_release()
         current = running_version(project)
         if latest and parse(latest):
@@ -198,11 +204,17 @@ def main() -> None:
                     ok = False
                 if ok:
                     failures = 0
+                    settled = True
                 else:
                     failures += 1
                     wait = min(INTERVAL, 300 * 2 ** min(failures, 3))
             else:
                 log(f"up to date ({current}; latest release {latest})")
+                settled = True
+        if ONCE and (settled or tries >= ONCE_TRIES):
+            log("checked at start; the next check is at the next start")
+            while True:
+                time.sleep(86400)
         time.sleep(wait)
 
 

@@ -153,3 +153,28 @@ html, body {
 }
 .version:empty { display: none; }
 .debug .version { display: none; }   /* the debug panel sits in that corner */
+
+/* The update dialog: a still card over the scene (no blur/filters on the TV), driven by the remote:
+   left/right between the buttons, OK presses, up/down scroll the notes. */
+.dlg {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 20;
+  width: min(62vw, 900px); max-height: 82vh; display: flex; flex-direction: column; gap: .8em;
+  padding: 1.4em 1.8em; border-radius: 1.2em;
+  background: rgba(8, 15, 31, .96); border: 1px solid rgba(72, 221, 245, .35);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, .6);
+  font-size: clamp(16px, 1.6vw, 26px); line-height: 1.4;
+}
+.dlg[hidden] { display: none; }
+.dlg h2 { margin: 0; font-size: 1.35em; color: #8ef0ff; }
+.dlg p { margin: 0; color: #eaf7ff; }
+.dlg-notes {
+  overflow-y: auto; max-height: 46vh; padding: .7em 1em; border-radius: .7em;
+  background: rgba(255, 255, 255, .05); color: #c9dcea; font-size: .85em; white-space: pre-line;
+}
+.dlg-notes[hidden] { display: none; }
+.dlg-buttons { display: flex; gap: .8em; margin-top: .3em; }
+.dlg button {
+  font: inherit; padding: .45em 1.3em; border-radius: .7em; cursor: pointer;
+  color: #eaf7ff; background: #14233f; border: 2px solid rgba(72, 221, 245, .25);
+}
+.dlg button:focus { outline: none; background: #1d6f8a; border-color: #8ef0ff; color: #fff; }
