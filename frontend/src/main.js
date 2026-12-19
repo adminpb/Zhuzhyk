@@ -447,7 +447,54 @@ if (!native.isNative && !cfg.demo) {
 const justUpdated = native.takeJustUpdated();   // the first start after an update: greet() says so
 let updateWaiting = native.pendingUpdate();     // {version}: downloaded and verified (UpdateChecker.kt)
 let updateTimer = 0;
-/** A new version is ready: he says so at a quiet moment, then the system installer opens (obey). */
+// The update dialog: «Оновити» opens the system installer, «Деталі» shows what is new, «Пізніше» waits for the
+// next start of the app. Driven by the remote (see the keydown handler).
+const dlg = {
+  box: $('#update-dlg'), text: $('#update-text'), notes: $('#update-notes'),
+  yes: $('#update-yes'), details: $('#update-details'), later: $('#update-later'),
+};
+let dlgOpen = false;
+
+/** The release notes (CHANGELOG markdown, Ukrainian and English) as plain Ukrainian lines for the TV. */
+function notesText(md) {
+  const out = [];
+  for (const raw of String(md || '').split(/\r?\n/)) {
+    let l = raw.replace(/\*\*|`/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').trimEnd();
+    const english = (l.match(/\b(the|and|is|are|a|an|of|to|in|on|by|for|with|without|his|he|him|it|its|no|not|or|so|can|now|then|again|only|when|still)\b/gi) || []).length;
+    if (!/[а-яіїєґ]/i.test(l) || english >= 2 || /\badb\b/.test(l)) continue;   // English lines, install hints
+    const cont = /^\s{2,}\S/.test(l) && !/^\s*[-*]\s/.test(l);
+    l = l.trim();
+    if (/^#+\s/.test(l)) l = l.replace(/^#+\s*/, '').replace(/^[A-Za-z][A-Za-z ]*\/\s*/, '');   // «Fixed / Виправлено»
+    l = l.replace(/^[-*]\s+/, '• ');
+    if (cont && out.length) out[out.length - 1] += ` ${l}`; else out.push(l);
+  }
+  return out.join('\n').trim();
+}
+
+function showUpdateDialog(u) {
+  dlg.text.textContent = `Жужик ${u.version} уже завантажений. Оновитись зараз?`;
+  dlg.notes.textContent = notesText(u.notes) || 'Опису змін немає.';
+  dlg.notes.hidden = true;
+  dlg.details.textContent = 'Деталі';
+  dlg.box.hidden = false;
+  dlgOpen = true;
+  dlg.yes.focus();
+}
+function closeUpdateDialog() {
+  dlg.box.hidden = true;
+  dlgOpen = false;
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+}
+dlg.yes.addEventListener('click', () => { closeUpdateDialog(); native.installUpdate(); });   // the system installer asks too
+dlg.details.addEventListener('click', () => {
+  const show = dlg.notes.hidden;
+  dlg.notes.hidden = !show;
+  dlg.details.textContent = show ? 'Сховати' : 'Деталі';
+  dlg.notes.scrollTop = 0;
+});
+dlg.later.addEventListener('click', () => { closeUpdateDialog(); subtitle('Добре, спитаю наступного разу.', 'hint', 3500); });
+
+/** A new version is ready: at a quiet moment he says so and the dialog asks whether to update. */
 function offerUpdate() {
   clearTimeout(updateTimer);
   if (!updateWaiting) return;
@@ -455,10 +502,10 @@ function offerUpdate() {
     updateTimer = setTimeout(offerUpdate, 20000);   // asleep or busy talking: later (no per-frame checks)
     return;
   }
-  const v = updateWaiting.version;
+  const u = updateWaiting;
   updateWaiting = null;
-  command = 'install_update';
-  say(`Я завантажив оновлення ${v}! Зараз відкрию віконце — натисни «Встановити».`, 'uk', 'excited', 'small_wave');
+  say(`У мене є оновлення ${u.version}! Глянь віконце.`, 'uk', 'excited', 'small_wave');
+  showUpdateDialog(u);
 }
 native.on('update.ready', (u) => { native.ackUpdate(); updateWaiting = u; offerUpdate(); });
 native.on('update.permission', () => {
@@ -540,6 +587,24 @@ function deliver(r) {
 
 // ---------------------------------------------------------------- remote control & keyboard
 addEventListener('keydown', (e) => {
+  if (dlgOpen) {   // the update dialog has the remote: ←/→ between buttons, ↑/↓ scroll the notes, OK presses
+    const btns = [dlg.yes, dlg.details, dlg.later];
+    const i = btns.indexOf(document.activeElement);
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      btns[(Math.max(0, i) + (e.key === 'ArrowRight' ? 1 : btns.length - 1)) % btns.length].focus();
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      dlg.notes.scrollTop += e.key === 'ArrowDown' ? 80 : -80;
+    } else if (e.key === 'Escape' || e.key === 'GoBack' || e.key === 'BrowserBack') {
+      e.preventDefault();
+      dlg.later.click();
+    } else if (i < 0) {
+      e.preventDefault();
+      dlg.yes.focus();
+    }
+    return;   // OK on a focused button clicks it (the browser's own behaviour)
+  }
   const inField = e.target && e.target.tagName === 'INPUT';
   if (inField) { if (e.key === 'Enter') { sendText(e.target.value.trim()); e.target.value = ''; } return; }
   if (e.target && e.target.tagName === 'BUTTON') return;  // let buttons handle OK
@@ -687,5 +752,6 @@ window.zhuzhyk = {
   world,
   alarm,                       // zhuzhyk.alarm.ringNow(), .state(), .preview('07:30'), .stop()
   timeSync,                    // zhuzhyk.timeSync.burst(), .last()
-  update: { check: native.checkUpdate, install: native.installUpdate, pending: native.pendingUpdate },
+  update: { check: native.checkUpdate, install: native.installUpdate, pending: native.pendingUpdate,
+             dialog: (u) => showUpdateDialog(u || { version: '9.9.9', notes: '' }) },   // preview the dialog
 };
