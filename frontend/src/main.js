@@ -423,7 +423,12 @@ native.on('stt.end', (p) => {
 native.on('lifecycle', ({ state: s }) => {
   const wasPaused = paused;
   paused = s === 'pause';
-  if (paused) { if (listenMode) native.cancelPcListening(); listenMode = null; clearTimeout(wakeTimer); return; }
+  if (paused) {
+    afterInstallPause();
+    if (listenMode) native.cancelPcListening();
+    listenMode = null; clearTimeout(wakeTimer); return;
+  }
+  afterInstallResume();
   if (wasPaused) { last = performance.now(); requestAnimationFrame(frame); }   // one loop only
   client.wake?.();                     // reconnect right away after the TV wakes up
   if (state === 'sleeping') scheduleWake(1500);
@@ -450,10 +455,28 @@ let updateTimer = 0;
 // The update dialog: «Оновити» opens the system installer, «Деталі» shows what is new, «Пізніше» waits for the
 // next start of the app. Driven by the remote (see the keydown handler).
 const dlg = {
-  box: $('#update-dlg'), text: $('#update-text'), notes: $('#update-notes'),
+  box: $('#update-dlg'), title: $('#update-title'), text: $('#update-text'), notes: $('#update-notes'),
   yes: $('#update-yes'), details: $('#update-details'), later: $('#update-later'),
 };
 let dlgOpen = false;
+// The update the dialog is about, and what «Оновити» does now: 'offer' (the first question), 'permit' (explains
+// the TV's «Невідомі джерела» screen before opening it), 'retry' (after coming back without an update).
+let dlgUpdate = null;
+let dlgStep = 'offer';
+// An install the page started: 'permission' (the TV's settings screen is open) or 'installer' (the system
+// installer is). Coming back to the app with it still set means the update did not happen: the app is
+// replaced and restarted when it does.
+let installing = '';
+let installCheck = 0;
+const INSTALL_OK_KEY = 'zhuzhyk.installAllowed';
+/** Жужик may install apps (the TV's «Невідомі джерела» switch): the app says so since 2.1.1; before, the page
+ *  remembers seeing the system installer open. */
+function installAllowed() {
+  const known = native.canInstallUpdates();
+  if (known !== null) return known;
+  try { return localStorage.getItem(INSTALL_OK_KEY) === '1'; } catch { return false; }
+}
+function rememberInstallAllowed() { try { localStorage.setItem(INSTALL_OK_KEY, '1'); } catch {} }
 
 /** The release notes (CHANGELOG markdown, Ukrainian and English) as plain Ukrainian lines for the TV. */
 function notesText(md) {
@@ -471,11 +494,32 @@ function notesText(md) {
   return out.join('\n').trim();
 }
 
-function showUpdateDialog(u) {
-  dlg.text.textContent = `Жужик ${u.version} уже завантажений. Оновитись зараз?`;
+const PERMIT_HOW = 'Знайди в списку «Жужик» і натисни на ньому OK один раз, щоб перемикач увімкнувся '
+  + '(вдруге не натискай: він вимкнеться). Потім натисни «Назад» - і почнеться встановлення.';
+
+/** step: 'offer' (a new version), 'permit' (before the TV's permission screen), 'retry' (it did not install). */
+function showUpdateDialog(u, step = 'offer', why = '') {
+  dlgUpdate = u;
+  dlgStep = step;
+  if (step === 'offer') {
+    dlg.title.textContent = 'Доступна нова версія';
+    dlg.text.textContent = `Жужик ${u.version} уже завантажений. Оновитись зараз?`;
+    dlg.yes.textContent = 'Оновити';
+  } else if (step === 'permit') {
+    dlg.title.textContent = 'Потрібен дозвіл';
+    dlg.text.textContent = `Щоб встановити оновлення, телевізор відкриє «Невідомі джерела». ${PERMIT_HOW}`;
+    dlg.yes.textContent = 'Відкрити налаштування';
+  } else {
+    dlg.title.textContent = 'Оновлення не встановилось';
+    dlg.text.textContent = why === 'permission'
+      ? `Дозвіл для Жужика так і не ввімкнувся. ${PERMIT_HOW}`
+      : `Встановлення ${u.version} не завершилось. Спробувати ще раз?`;
+    dlg.yes.textContent = 'Спробувати ще раз';
+  }
   dlg.notes.textContent = notesText(u.notes) || 'Опису змін немає.';
   dlg.notes.hidden = true;
   dlg.details.textContent = 'Деталі';
+  dlg.details.hidden = step !== 'offer';
   dlg.box.hidden = false;
   dlgOpen = true;
   dlg.yes.focus();
@@ -485,7 +529,14 @@ function closeUpdateDialog() {
   dlgOpen = false;
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
 }
-dlg.yes.addEventListener('click', () => { closeUpdateDialog(); native.installUpdate(); });   // the system installer asks too
+dlg.yes.addEventListener('click', () => {
+  const u = dlgUpdate;
+  // the permission screen is a plain list of apps on the TV and hides this page: explain it before it opens
+  if (dlgStep === 'offer' && !installAllowed()) { showUpdateDialog(u, 'permit'); return; }
+  closeUpdateDialog();
+  installing = installAllowed() ? 'installer' : 'permission';
+  native.installUpdate();   // the system installer asks too
+});
 dlg.details.addEventListener('click', () => {
   const show = dlg.notes.hidden;
   dlg.notes.hidden = !show;
@@ -508,9 +559,34 @@ function offerUpdate() {
   showUpdateDialog(u);
 }
 native.on('update.ready', (u) => { native.ackUpdate(); updateWaiting = u; offerUpdate(); });
-native.on('update.permission', () => {
-  subtitle('Дозволь мені встановлювати оновлення: увімкни дозвіл для Жужика і натисни «Назад».', 'hint', 12000);
+native.on('update.permission', () => { installing = 'permission'; });
+native.on('update.denied', (u) => {   // the app (2.1.1+) says the permission is still off
+  clearTimeout(installCheck);
+  installing = '';
+  showUpdateDialog(u && u.version ? { ...dlgUpdate, ...u } : dlgUpdate, 'retry', 'permission');
 });
+/** Back in the app after an install began: once the system installer opens, the permission is there; still
+ *  here a few seconds later means no update happened (the TV kills and restarts the app when it does). */
+function afterInstallResume() {
+  if (!installing || !dlgUpdate) return;
+  clearTimeout(installCheck);
+  installCheck = setTimeout(() => {
+    if (paused || !installing) return;   // the installer took over
+    const why = installing;
+    installing = '';
+    showUpdateDialog(dlgUpdate, 'retry', why);
+  }, 4000);
+}
+function afterInstallPause() {
+  if (installing === 'permission' && installCheck) {   // back from the settings and straight on to the installer
+    installing = 'installer';
+    rememberInstallAllowed();
+  } else if (installing === 'installer') {
+    rememberInstallAllowed();
+  }
+  clearTimeout(installCheck);
+  installCheck = 0;
+}
 if (updateWaiting) { native.ackUpdate(); offerUpdate(); }
 
 // ---------------------------------------------------------------- server
@@ -588,7 +664,7 @@ function deliver(r) {
 // ---------------------------------------------------------------- remote control & keyboard
 addEventListener('keydown', (e) => {
   if (dlgOpen) {   // the update dialog has the remote: ←/→ between buttons, ↑/↓ scroll the notes, OK presses
-    const btns = [dlg.yes, dlg.details, dlg.later];
+    const btns = [dlg.yes, dlg.details, dlg.later].filter((b) => !b.hidden);
     const i = btns.indexOf(document.activeElement);
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault();
@@ -753,5 +829,5 @@ window.zhuzhyk = {
   alarm,                       // zhuzhyk.alarm.ringNow(), .state(), .preview('07:30'), .stop()
   timeSync,                    // zhuzhyk.timeSync.burst(), .last()
   update: { check: native.checkUpdate, install: native.installUpdate, pending: native.pendingUpdate,
-             dialog: (u) => showUpdateDialog(u || { version: '9.9.9', notes: '' }) },   // preview the dialog
+             dialog: (u, step, why) => showUpdateDialog(u || { version: '9.9.9', notes: '' }, step, why) },   // preview
 };
