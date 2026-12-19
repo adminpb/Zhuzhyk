@@ -54,6 +54,7 @@ class Settings(BaseSettings):
     # HA user profile (Security tab); empty = no house. From the backend container the PC is host.docker.internal.
     ha_url: str = "http://host.docker.internal:8123"
     ha_token: str = ""
+    ha_exclude: str = ""   # entities he must neither see nor touch: comma-separated patterns, e.g. "*roborock_s5_max*"
 
     # The alarm clock: one alarm at a time, kept across restarts ("" = only in memory, e.g. tests).
     alarm_file: str = "data/alarm/alarm.json"

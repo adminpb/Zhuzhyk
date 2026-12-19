@@ -10,6 +10,7 @@ Configured with HA_URL and HA_TOKEN (a long-lived access token from the HA user 
 from __future__ import annotations
 
 import asyncio
+import fnmatch
 import json
 import logging
 import re
@@ -62,6 +63,7 @@ class House:
     def __init__(self, settings: Settings, client: httpx.AsyncClient | None = None) -> None:
         self.url = settings.ha_url.rstrip("/")
         self.token = settings.ha_token
+        self.exclude = [p.strip() for p in settings.ha_exclude.split(",") if p.strip()]
         self.client = client or httpx.AsyncClient(timeout=10.0)
         self.devices: dict[str, dict[str, Any]] = {}   # entity_id -> {name, area, domain, device_class}
         self.read_at = 0.0
@@ -95,6 +97,8 @@ class House:
         reg = {e["entity_id"]: e for e in entities}
         found: dict[str, dict[str, Any]] = {}
         for eid, st in states.items():
+            if any(fnmatch.fnmatchcase(eid, p) for p in self.exclude):
+                continue
             e, attrs = reg.get(eid, {}), st.get("attributes", {})
             area = e.get("area_id") or device_area.get(e.get("device_id"))
             found[eid] = {"name": attrs.get("friendly_name") or eid, "area": area_name.get(area, ""),

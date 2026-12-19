@@ -51,6 +51,17 @@ def test_sees_every_entity_with_its_room():
     assert "Кухня: Світло кухня (light.kitchen)" in cat and "без кімнати" in cat
 
 
+def test_excluded_entities_are_invisible_and_untouchable():
+    calls: list = []
+    h = _house(calls)
+    h.exclude = ["cover.*", "lock.front"]
+    asyncio.run(h.refresh(force=True))
+    assert set(h.devices) == {"light.kitchen", "sensor.bedroom_t"}
+    assert "not in the house" in asyncio.run(h.run("home_control", {"entity_id": "cover.garage", "service": "open_cover",
+                                                                     "confirmed": True}))
+    assert calls == []
+
+
 def test_status_keeps_only_useful_attributes():
     h = _house([])
     asyncio.run(h.refresh(force=True))
