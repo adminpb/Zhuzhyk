@@ -595,7 +595,17 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
         frontend = (Path(__file__).resolve().parent.parent / frontend).resolve()
     if settings.serve_frontend and frontend.is_dir():
         # Browser preview of the TV page: http://<pc>:8000/?token=...
-        app.mount("/", StaticFiles(directory=frontend, html=True), name="frontend")
+        app.mount("/", FreshStaticFiles(directory=frontend, html=True), name="frontend")
 
     return app
+class FreshStaticFiles(StaticFiles):
+    """The page is edited live: make the TV's WebView ask every time (a 304 when nothing changed),
+    instead of keeping a guessed-fresh copy of a module for hours."""
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 # Run with: uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000

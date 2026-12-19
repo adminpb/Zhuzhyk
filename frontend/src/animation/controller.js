@@ -65,6 +65,8 @@ export class FaceController {
     this.gestures = [];
     this.mouth = null;           // { open, wide, round } from lip-sync while speaking
     this.voice = 0;              // 0..1 audio level (mic while listening, speech while speaking)
+    this.ear = 0;                // the mic is open: 0.4 waiting for his name, 1 any phrase is for him (rings in the aura)
+    this.hearing = false;        // speech is coming in right now (also while he only waits for his name)
     this.forehead = 0;
     // blink
     this.blink = 1; this.nextBlink = rand(1.5, 4); this.blinkT = -1; this.doubleBlink = false;
@@ -73,7 +75,7 @@ export class FaceController {
     // speaking accents
     this.accent = 0;
     this.fx = { blink: 1, winkR: 1, breath: 0, voice: 0, thinking: 0, forehead: 0, squashVel: 0,
-      perk: 0, energy: 1, asym: 0, sleep: 0, listen: 0, emotion: 'neutral', gesture: null, gestureT: 0 };
+      perk: 0, energy: 1, asym: 0, sleep: 0, listen: 0, ear: 0, mic: 0, emotion: 'neutral', gesture: null, gestureT: 0 };
     this.gazeOverride = null;   // {x, y} from the stage: look where SHUSHYK is flying, or at a firefly
   }
 
@@ -222,8 +224,8 @@ export class FaceController {
     this.fx.squashVel = this.vel.squash;
     // bumblebee body language: antennae perk up or droop, wings buzz harder, legs kick or tuck
     const b = BODY[this.emotion] || BODY.neutral, w = this.emotionWeight;
-    const sleeping = this.state === 'sleeping' ? 1 : 0, listening = this.state === 'listening' ? 1 : 0;
-    const perk = b.perk * w + listening * 0.45 + thinking * 0.15 - sleeping * 0.9;
+    const sleeping = this.state === 'sleeping' ? 1 : 0, listening = this.state === 'listening' || (this.hearing && !sleeping) ? 1 : 0;
+    const perk = b.perk * w + listening * 0.45 + this.fx.ear * 0.3 + thinking * 0.15 - sleeping * 0.9;
     const energy = 1 + (b.energy - 1) * w - sleeping * 0.85 + this.fx.voice * 0.25;
     const k = Math.min(1, dt * 4);
     this.fx.perk += (perk - this.fx.perk) * k;
@@ -231,6 +233,8 @@ export class FaceController {
     this.fx.asym += (b.asym * w + thinking * 0.35 - this.fx.asym) * k;
     this.fx.sleep += (sleeping - this.fx.sleep) * Math.min(1, dt * 1.5);
     this.fx.listen += (listening - this.fx.listen) * k;
+    this.fx.ear += (this.ear - this.fx.ear) * Math.min(1, dt * 3);
+    this.fx.mic += ((this.state === 'speaking' ? 0 : this.voice) - this.fx.mic) * Math.min(1, dt * 12);   // what the mic hears
     this.fx.emotion = w > 0.3 ? this.emotion : 'neutral';
     return this.value;
   }

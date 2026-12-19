@@ -330,12 +330,13 @@ native.on('stt.ready', () => { if (listenMode === 'push' || listenMode === 'foll
 native.on('stt.level', ({ rms }) => { face.voice = Math.min(1, rms || 0); });
 native.on('stt.partial', ({ text }) => { if (text) subtitle(text, 'user'); });
 native.on('stt.begin', () => {
+  face.hearing = state !== 'sleeping';   // a hand to the antenna: "I hear you"
   if (listenMode === 'wake' && state === 'sleeping') { wakeFails = 0; face.impulse('squash', 0.8); }   // stirs in his sleep
   else if (listenMode === 'follow') subtitle(UK.listening, 'hint');
   if (listenMode === 'push' || listenMode === 'follow') alarm.interaction('speech');
 });
 native.on('stt.processing', () => {
-  face.voice = 0;
+  face.voice = 0; face.hearing = false;
   if (listenMode === 'wake') return;   // asleep: nothing on screen until he knows he was called
   subtitle(UK.recognizing, 'hint'); face.gesture('look_up');
 });
@@ -343,7 +344,7 @@ native.on('stt.processing', () => {
 // his name wakes him: Жужик (also misheard as Жужік/Жучик)
 const CALLED = /жу+[жч][иіеєы]+к|zhuzh|shushyk/i;
 native.on('stt.result', ({ text, utterance_id, speaker }) => {
-  face.voice = 0;
+  face.voice = 0; face.hearing = false;
   const mode = listenMode;
   listenMode = null;
   text = (text || '').trim();
@@ -358,7 +359,7 @@ native.on('stt.result', ({ text, utterance_id, speaker }) => {
   if (text) sendText(text, utterance_id || null, (speaker && speaker.name) || null);
 });
 native.on('stt.error', ({ code, message }) => {
-  face.voice = 0;
+  face.voice = 0; face.hearing = false;
   native.log('warn', `stt error ${code} ${message} (${listenMode})`);
   const mode = listenMode;
   listenMode = null;
@@ -378,7 +379,7 @@ native.on('stt.error', ({ code, message }) => {
 });
 native.on('remote.voice', () => { if (state !== 'listening' || listenMode !== 'push') startListening(); });
 native.on('stt.end', (p) => {
-  face.voice = 0;
+  face.voice = 0; face.hearing = false;
   const mode = listenMode;
   if (p && p.unsupported) { listenMode = null; return; }   // no hands-free mic (Google recognizer)
   if (p && p.closed) { if (listenMode !== 'push') listenMode = null; if (state === 'sleeping') scheduleWake(2000); return; }   // closed because he spoke
@@ -518,6 +519,12 @@ let lastFps = 0;
 
 // The TV renders a steady 30 fps (every other 60 Hz vsync): even motion beats a jittery 26-45.
 const FRAME_MS = native.isNative ? 1000 / 30 : 0;
+// the mic is open: softer rings while he only waits for his name, bright ones while any phrase is for him
+function earLevel(now) {
+  if (!listenMode) return 0;
+  return listenMode === 'wake' && now > talkUntil ? 0.5 : 1;
+}
+
 function frame(now) {
   if (paused) return;
   requestAnimationFrame(frame);
@@ -531,6 +538,7 @@ function frame(now) {
   stage.update(dt);
   face.gazeOverride = stage.gaze();
   const ts = stage.timeScale;               // bullet time slows SHUSHYK, not the stage
+  face.ear = earLevel(now);
   const v = face.update(dt * ts);
   head.apply(v, face.fx, dt * ts, stage);
   effects.update(dt, head, state === 'sleeping', camera.aspect);

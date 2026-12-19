@@ -1002,8 +1002,9 @@ export class ShushykHead {
     au.uColor.value.copy(tint);
     au.uColor2.value.copy(PALETTE.amber).lerp(WARM, 0.5).lerp(th.color, th.mix);
     au.uLevel.value = (0.45 + 0.45 * g) * (0.3 + 0.7 * Math.max(nt, th.mix));
-    au.uVoice.value += (fx.voice * 1.4 + fx.thinking * 0.5 - au.uVoice.value) * Math.min(1, dt * 6);
-    au.uPhase.value = (au.uPhase.value + dt * (0.35 + fx.voice * 0.6)) % 1;
+    // ripples only while he listens: softer while he waits for his name, livelier with the voice he hears
+    au.uVoice.value += (fx.ear * (1.2 + fx.mic * 0.6) - au.uVoice.value) * Math.min(1, dt * 6);
+    au.uPhase.value = (au.uPhase.value + dt * (0.35 + fx.mic * 0.6)) % 1;
 
     // floor: a soft shadow by day, a warm glow under him at night; follows him, fades when he is
     // high up, far away or gone
