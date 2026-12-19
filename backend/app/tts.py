@@ -303,7 +303,8 @@ class Speech:
             if r.status_code == 200:
                 j = r.json()
                 self.account = {k: j.get(k) for k in ("tier", "character_count", "character_limit",
-                                                      "next_character_count_reset_unix", "status")}
+                                                      "next_character_count_reset_unix", "status", "currency")}
+                self.account["price_usd"] = ((j.get("next_invoice") or {}).get("amount_due_cents") or 0) / 100
             else:
                 log.info("ElevenLabs balance not readable: HTTP %s", r.status_code)
         except httpx.HTTPError as e:

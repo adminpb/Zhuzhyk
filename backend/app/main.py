@@ -66,8 +66,6 @@ STARTED = time.time()
 
 
 # Questions about money / limits / balance: only then the costs go into his context.
-COSTS = re.compile(r"витрат|витрачен|кошту|грош|кредит|баланс|ліміт|лiмiт|токен|рахун|тариф|підписк|оплат|платим|"
-                   r"скільки .*(з.?їв|спожив|використ|лишил|залишил)|elevenlabs|ілевен|anthropic|антропік|usage", re.I)
 
 
 class AlarmRequest(BaseModel):
@@ -95,7 +93,8 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        app.state.spend = Spend(str(Path(settings.memory_path).parent / "usage.json") if settings.memory_path else "")
+        app.state.spend = Spend(str(Path(settings.memory_path).parent / "usage.json") if settings.memory_path else "",
+                                zone=settings.zone)
         app.state.ntp = Ntp(settings)  # exact time: every clock the server hands out goes through ntp.now_ms()
         app.state.weather = Weather(settings, clock=app.state.ntp.now_ms)
         app.state.geo = app.state.weather.geo   # where home is: found by IP geolocation unless pinned in config
@@ -274,11 +273,10 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
             who.facts = memory.facts(person)
             if now - (memory.seen(person) or now) > settings.recall_after_seconds:
                 who.last_seen, who.recent = memory.last_talk(person, now)
-        if COSTS.search(text):
-            # asked what he costs: the real numbers, so he never has to guess
-            await request_app.state.speech.refresh_account()
-            note = spend_note(request_app.state.spend.claude_month(), request_app.state.speech.stats())
-            situation = f"{situation} {note}".strip()
+        # what he costs, every turn: the real numbers, whatever words the question uses (balance cached 5 min)
+        await request_app.state.speech.refresh_account()
+        note = spend_note(request_app.state.spend.claude_month(), request_app.state.speech.stats())
+        situation = f"{situation} {note}".strip()
         reply = await request_app.state.brain.reply(list(s.history), text, lang, who, situation)
         s.language = reply.language
         request_app.state.speech.note_style(reply.text, reply.speaking_style.value)   # the voice follows the tone

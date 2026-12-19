@@ -488,11 +488,14 @@ def test_claude_spending_is_counted_and_told_when_asked(tmp_path):
     m = Spend(str(tmp_path / "usage.json")).claude_month()          # survives a restart
     assert m["calls"] == 1 and m["searches"] == 1
     assert abs(m["usd"] - (1000 * 4 + 200 * 20 + 10000 * 0.2) / 1e6 - 0.01) < 1e-6
-    line = note(m, {"enabled": True, "account": {"tier": "free", "character_count": 474, "character_limit": 10000}})
+    line = note(m, {"enabled": True, "account": {"tier": "free", "character_count": 474, "character_limit": 10000,
+                                                 "price_usd": 6.0}})
     assert "474 з 10000" in line and "лишилось 9526" in line and "$0.02" in line
+    assert m["today"] == m["usd"] and m["days_counted"] == 1 and "сьогодні ≈$0.02" in line
+    assert "Anthropic" in line and "$6.00 на місяць" in line and "Разом цього місяця ≈$6.02" in line
 
 
-def test_cost_question_puts_the_numbers_into_the_context(client, brain):
+def test_cost_numbers_are_in_every_turn(client, brain):
     seen = []
     orig = brain.reply
 
@@ -503,7 +506,7 @@ def test_cost_question_puts_the_numbers_into_the_context(client, brain):
     brain.reply = spy
     client.post("/api/chat", json={"text": "Скільки ми витратили цього місяця?"}, headers=AUTH)
     client.post("/api/chat", json={"text": "Яка погода?"}, headers=AUTH)
-    assert "Витрати:" in seen[0] and "Витрати:" not in seen[1]
+    assert "Витрати" in seen[0] and "Витрати" in seen[1]      # every turn: no guessing which words mean money
     assert client.get("/api/usage", headers=AUTH).status_code == 200
 
 
