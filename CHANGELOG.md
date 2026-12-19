@@ -9,6 +9,14 @@ All notable changes to Zhuzhyk are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-19
+
+### Fixed / Виправлено
+
+- 😴 «Жужику, спи» - і він спить, доки не покличуть на ім'я. Раніше у свята вдень він через 10 хвилин
+  сам вставав прикрашати домівку; тепер так буває лише тоді, коли він задрімав сам.
+  Sent to bed, he sleeps until called by name; only a nap of his own ends by itself in the holidays.
+
 ## [2.0.0] - 2026-12-19
 
 ### Changed / Змінено
@@ -82,7 +90,8 @@ All notable changes to Zhuzhyk are documented here. The format follows
 - 🏷️ Версія в кутку екрана (`v.1.0.0`), єдине джерело версії - файл `VERSION`.
   The version in the screen corner (`v.1.0.0`), one source of truth - the `VERSION` file.
 
-[Unreleased]: https://github.com/adminpb/Zhuzhyk/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/adminpb/Zhuzhyk/compare/v2.0.1...HEAD
+[2.0.1]: https://github.com/adminpb/Zhuzhyk/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/adminpb/Zhuzhyk/compare/v1.1.0...v2.0.0
 [1.1.0]: https://github.com/adminpb/Zhuzhyk/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/adminpb/Zhuzhyk/releases/tag/v1.0.0
