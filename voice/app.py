@@ -48,6 +48,16 @@ KEEP_CLIPS = int(os.getenv("VOICE_KEEP_CLIPS", "300"))
 CLIPS = DATA / "clips"
 # Whisper's prompt: the names it must spell right (his own and the home owner's). STT_PROMPT overrides it.
 OWNER_NAME = " ".join(os.getenv("OWNER_NAME", "").split())
+def _only_name(text: str) -> bool:
+    words = re.findall(r"\w+", text.lower())
+    return bool(words) and all(w.startswith(("жуж", "жуч")) for w in words)
+
+
+def _repeated(text: str) -> bool:
+    words = re.findall(r"\w+", text.lower())
+    return len(words) >= 2 and len(set(words)) == 1
+
+
 # his name, boosted in the decoder: without it Whisper now and then hears «Жужику» as «з ножику»
 HOTWORDS = os.getenv("STT_HOTWORDS", "").strip() or "Жужик Жужику Жужика"
 INITIAL_PROMPT = os.getenv("STT_PROMPT", "").strip() or (f"Жужик, {OWNER_NAME}." if OWNER_NAME else "Жужик.")
@@ -330,6 +340,10 @@ async def transcribe(request: Request, lang: str = "uk"):
     speech_s = len(speech) / SR
     emb_task = asyncio.create_task(asyncio.to_thread(engine.embed, speech)) if speech_s >= MIN_SPEAKER_SECONDS else None
     text = await stt
+    if text and _only_name(text) and (speech_s < 0.35 or (speech_s < 0.8 and _repeated(text))):
+        # his name is boosted in the decoder (HOTWORDS): on near-silence Whisper "hears" just it, «Жужика Жужика»
+        log.info("dropped his name heard in near-silence (%.2fs speech): %r", speech_s, text)
+        text = ""
     name, score, uid, scores = None, 0.0, None, {}
     if emb_task is not None:
         emb = await emb_task
