@@ -41,12 +41,8 @@ class UpdateChecker(
     private var installOnResume = false
     @Volatile private var justUpdated: String = ""
 
-    private val periodic = object : Runnable {
-        override fun run() {
-            checkNow()
-            ui.postDelayed(this, EVERY_MS)
-        }
-    }
+    /** Once per app start (a minute in, when the page has settled); no periodic checks while it runs. */
+    private val firstCheck = Runnable { checkNow() }
     /** An older page never asks to install: after a while the app does it itself (never in the background). */
     private val fallbackInstall = Runnable { install() }
 
@@ -54,7 +50,7 @@ class UpdateChecker(
         justUpdated = detectJustUpdated()
         prefs.lastVersionCode = BuildConfig.VERSION_CODE
         worker.execute { cleanup() }
-        ui.postDelayed(periodic, FIRST_CHECK_MS)
+        ui.postDelayed(firstCheck, FIRST_CHECK_MS)
     }
 
     fun stop() {
@@ -167,7 +163,7 @@ class UpdateChecker(
             file.delete()
             return
         }
-        val r = Ready(version, code, file, str(info, "notes").take(600))
+        val r = Ready(version, code, file, str(info, "notes").take(2000))
         ready = r
         Log.i(TAG, "update $version downloaded and verified")
         announce(r)
@@ -281,7 +277,6 @@ class UpdateChecker(
         private const val TAG = "ZHUZHYK-UPDATE"
         private const val APK_MIME = "application/vnd.android.package-archive"
         private const val FIRST_CHECK_MS = 60_000L
-        private const val EVERY_MS = 6 * 60 * 60_000L
         private const val FALLBACK_INSTALL_MS = 20 * 60_000L
         private const val MAX_APK_BYTES = 200L * 1024 * 1024
         private const val MARK_PREFS = "zhuzhyk_update"
