@@ -1,0 +1,185 @@
+"""Home Assistant: Жужик looks at and runs the house through it.
+
+He sees every entity HA has, with its room, and works out how to run it from its domain. Claude gets two tools (TOOLS): home_status reads states, home_control calls
+a service of the entity's own domain. Opening a lock, a garage door or a gate and disarming an alarm need
+confirmed=true, which the persona allows only after the person said yes to that very action.
+
+Configured with HA_URL and HA_TOKEN (a long-lived access token from the HA user profile) in .env.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import re
+import time
+from typing import Any
+
+import httpx
+import websockets
+
+from .config import Settings
+
+log = logging.getLogger("shushyk.house")
+
+CATALOG_TTL = 600          # s: the list of entities is re-read every ten minutes
+READ_ONLY = {"sensor", "binary_sensor", "weather", "sun", "person", "device_tracker", "zone", "event"}
+# actions that open the house or switch its guard off: only after an explicit yes
+RISKY_SERVICES = {"unlock", "open", "open_cover", "open_valve", "alarm_disarm", "set_cover_position"}
+RISKY_DOMAINS = {"lock", "alarm_control_panel"}
+RISKY_COVERS = {"garage", "gate", "door"}
+KEEP_ATTRS = ("brightness", "color_temp_kelvin", "current_temperature", "temperature", "target_temp_low",
+              "target_temp_high", "hvac_action", "current_position", "percentage", "volume_level", "media_title",
+              "unit_of_measurement", "device_class", "battery_level")
+
+TOOLS = [
+    {
+        "name": "home_status",
+        "description": "Read the current state of devices in the house (Home Assistant). Give the entity ids from the "
+                       "«Дім» list; an empty list means all of them.",
+        "input_schema": {"type": "object", "properties": {
+            "entity_ids": {"type": "array", "items": {"type": "string"}}}, "required": ["entity_ids"]},
+    },
+    {
+        "name": "home_control",
+        "description": "Run a Home Assistant service on one device from the «Дім» list: the service belongs to the "
+                       "entity's own domain (light.turn_on, climate.set_temperature, cover.close_cover, "
+                       "media_player.volume_set, scene.turn_on…). data: the service fields, e.g. "
+                       "{\"brightness_pct\": 40}, {\"temperature\": 22}, {\"color_name\": \"warmwhite\"}. "
+                       "confirmed: true only when the person explicitly said yes to opening a lock, garage door "
+                       "or gate, or disarming the alarm.",
+        "input_schema": {"type": "object", "properties": {
+            "entity_id": {"type": "string"},
+            "service": {"type": "string"},
+            "data": {"type": "object"},
+            "confirmed": {"type": "boolean"}}, "required": ["entity_id", "service"]},
+    },
+]
+
+
+class House:
+    def __init__(self, settings: Settings, client: httpx.AsyncClient | None = None) -> None:
+        self.url = settings.ha_url.rstrip("/")
+        self.token = settings.ha_token
+        self.client = client or httpx.AsyncClient(timeout=10.0)
+        self.devices: dict[str, dict[str, Any]] = {}   # entity_id -> {name, area, domain, device_class}
+        self.read_at = 0.0
+        self.error = ""
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self.url and self.token)
+
+    async def close(self) -> None:
+        await self.client.aclose()
+
+    def _headers(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self.token}"}
+
+    # ---------------------------------------------------------------- the list of devices he may touch
+    async def refresh(self, force: bool = False) -> None:
+        if not self.enabled or (not force and time.monotonic() - self.read_at < CATALOG_TTL):
+            return
+        try:
+            entities, devices, areas = await self._ws(
+                "config/entity_registry/list", "config/device_registry/list", "config/area_registry/list")
+            states = {s["entity_id"]: s for s in (await self._get("/api/states"))}
+        except Exception as e:  # noqa: BLE001 - HA down or the token revoked: he just cannot see the house
+            self.error = str(e)[:200]
+            log.warning("home assistant unreachable: %s", self.error)
+            self.read_at = time.monotonic() - CATALOG_TTL + 60   # try again in a minute
+            return
+        area_name = {a["area_id"]: a["name"] for a in areas}
+        device_area = {d["id"]: d.get("area_id") for d in devices}
+        reg = {e["entity_id"]: e for e in entities}
+        found: dict[str, dict[str, Any]] = {}
+        for eid, st in states.items():
+            e, attrs = reg.get(eid, {}), st.get("attributes", {})
+            area = e.get("area_id") or device_area.get(e.get("device_id"))
+            found[eid] = {"name": attrs.get("friendly_name") or eid, "area": area_name.get(area, ""),
+                          "domain": eid.split(".", 1)[0], "device_class": attrs.get("device_class", "")}
+        self.devices, self.read_at, self.error = found, time.monotonic(), ""
+        log.info("home assistant: Жужик sees %d entities", len(found))
+
+    async def _ws(self, *commands: str) -> list[Any]:
+        url = re.sub(r"^http", "ws", self.url) + "/api/websocket"
+        async with websockets.connect(url, open_timeout=8, max_size=2**24) as ws:
+            await ws.recv()   # auth_required
+            await ws.send(json.dumps({"type": "auth", "access_token": self.token}))
+            if json.loads(await ws.recv()).get("type") != "auth_ok":
+                raise RuntimeError("HA rejected the token")
+            out = []
+            for i, cmd in enumerate(commands, 1):
+                await ws.send(json.dumps({"id": i, "type": cmd}))
+                while True:
+                    msg = json.loads(await asyncio.wait_for(ws.recv(), 10))
+                    if msg.get("id") == i:
+                        break
+                if not msg.get("success"):
+                    raise RuntimeError(f"{cmd}: {msg.get('error')}")
+                out.append(msg["result"])
+            return out
+
+    async def _get(self, path: str) -> Any:
+        r = await self.client.get(self.url + path, headers=self._headers())
+        r.raise_for_status()
+        return r.json()
+
+    def catalog(self) -> str:
+        """The «Дім» block for the model: every entity with its area, grouped by area."""
+        if not self.devices:
+            return ""
+        by_area: dict[str, list[str]] = {}
+        for eid, d in sorted(self.devices.items()):
+            by_area.setdefault(d["area"] or "без кімнати", []).append(f"{d['name']} ({eid})")
+        rooms = "; ".join(f"{a}: {', '.join(v)}" for a, v in by_area.items())
+        return (f"Дім (Home Assistant): ось пристрої, якими ти можеш керувати через home_control і стан яких бачиш "
+                f"через home_status. {rooms}.")
+
+    # ---------------------------------------------------------------- the tools
+    async def run(self, name: str, args: dict[str, Any]) -> str:
+        try:
+            if name == "home_status":
+                return await self._status(args.get("entity_ids") or [])
+            if name == "home_control":
+                return await self._control(args)
+            return f"unknown tool {name}"
+        except httpx.HTTPStatusError as e:
+            return f"Home Assistant refused: HTTP {e.response.status_code} {e.response.text[:200]}"
+        except Exception as e:  # noqa: BLE001 - the model hears what went wrong and tells the person
+            return f"Home Assistant unavailable: {e}"
+
+    async def _status(self, ids: list[str]) -> str:
+        wanted = [i for i in ids if i in self.devices] or list(self.devices)
+        states = {s["entity_id"]: s for s in await self._get("/api/states")}
+        rows = []
+        for eid in wanted:
+            s = states.get(eid)
+            if not s:
+                continue
+            attrs = {k: s["attributes"][k] for k in KEEP_ATTRS if k in s.get("attributes", {})}
+            rows.append({"entity_id": eid, "name": self.devices[eid]["name"], "state": s["state"], **attrs})
+        return json.dumps(rows, ensure_ascii=False)
+
+    async def _control(self, a: dict[str, Any]) -> str:
+        eid, service = str(a.get("entity_id", "")), str(a.get("service", ""))
+        if eid not in self.devices:
+            return f"{eid} is not in the house list (no such entity in Home Assistant)"
+        domain = eid.split(".", 1)[0]
+        service = service.split(".", 1)[-1]
+        if not re.fullmatch(r"[a-z_]+", service):
+            return f"bad service name {service!r}"
+        if domain in READ_ONLY:
+            return f"{eid} can only be read"
+        risky = (service in RISKY_SERVICES and (domain != "cover" or self.devices[eid]["device_class"] in RISKY_COVERS)) \
+            or (domain in RISKY_DOMAINS and service not in {"lock", "alarm_arm_away", "alarm_arm_home", "alarm_arm_night"})
+        if risky and not a.get("confirmed"):
+            return "needs confirmation: ask the person to confirm this action first, then call again with confirmed=true"
+        data = dict(a.get("data") or {})
+        data["entity_id"] = eid
+        r = await self.client.post(f"{self.url}/api/services/{domain}/{service}", headers=self._headers(), json=data)
+        r.raise_for_status()
+        log.info("home: %s.%s %s%s", domain, service, eid, " (confirmed)" if risky else "")
+        changed = [s for s in r.json() if s.get("entity_id") == eid]
+        return json.dumps({"done": True, "state": changed[0]["state"] if changed else None}, ensure_ascii=False)

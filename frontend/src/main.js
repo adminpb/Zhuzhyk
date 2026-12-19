@@ -493,6 +493,7 @@ function makeClient() {
   c.on('session.ready', (p) => { setTimeZone(p.tz); setDateLanguage(p.default_language); });   // home zone & date language
   c.on('weather.update', (w) => world.onWeather(w));
   c.on('alarm.update', (a) => alarm.onUpdate(a));
+  c.on('announce', (a) => announce(a, performance.now()));   // Home Assistant asks him to say something
   c.on('time.pong', (p) => timeSync.pong(p));
   // the PC microphone (ears/ears.py): while it runs it listens instead of the TV's own mic
   const pcMicStatus = ({ pc }) => {
@@ -513,6 +514,19 @@ function makeClient() {
   return c;
 }
 let client = makeClient();
+
+/** A word from the house (POST /api/announce): wakes him quietly; waits while he listens, thinks or talks (up to a minute). */
+function announce(a, since) {
+  if (!a || !a.text) return;
+  if (state === 'sleeping') alarmWake();
+  if (state !== 'idle') {
+    if (performance.now() - since < 60000) setTimeout(() => announce(a, since), 1500);
+    return;
+  }
+  director.activity();
+  deliver({ text: a.text, language: a.language || lang, emotion: a.emotion || 'neutral', gesture: 'none',
+            effect: 'none', command: 'none' });
+}
 
 function deliver(r) {
   lang = r.language || lang;

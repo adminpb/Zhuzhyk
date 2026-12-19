@@ -1,0 +1,122 @@
+import asyncio
+import json
+
+import httpx
+from fastapi.testclient import TestClient
+
+from app.config import Settings
+from app.house import House
+from app.main import create_app
+
+from test_api import AUTH, TOKEN, FakeBrain
+
+STATES = [
+    {"entity_id": "light.kitchen", "state": "off", "attributes": {"friendly_name": "Світло кухня", "brightness": 0}},
+    {"entity_id": "sensor.bedroom_t", "state": "21.5",
+     "attributes": {"friendly_name": "Температура спальня", "unit_of_measurement": "°C", "secret": "x"}},
+    {"entity_id": "cover.garage", "state": "closed", "attributes": {"friendly_name": "Гараж", "device_class": "garage"}},
+    {"entity_id": "cover.blinds", "state": "closed", "attributes": {"friendly_name": "Штори", "device_class": "blind"}},
+    {"entity_id": "lock.front", "state": "locked", "attributes": {"friendly_name": "Замок"}},
+]
+
+
+def _house(calls: list) -> House:
+    def handler(req: httpx.Request) -> httpx.Response:
+        assert req.headers["authorization"] == "Bearer tok"
+        if req.url.path == "/api/states":
+            return httpx.Response(200, json=STATES)
+        calls.append((req.url.path, json.loads(req.content)))
+        eid = json.loads(req.content)["entity_id"]
+        return httpx.Response(200, json=[{"entity_id": eid, "state": "on"}])
+
+    h = House(Settings(shushyk_token=TOKEN, ha_url="http://ha:8123/", ha_token="tok"),
+              client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+
+    async def ws(*commands):
+        return [[{"entity_id": "light.kitchen", "area_id": None, "device_id": "d1"},
+                 {"entity_id": "sensor.bedroom_t", "area_id": "bedroom", "device_id": None}],
+                [{"id": "d1", "area_id": "kitchen"}],
+                [{"area_id": "kitchen", "name": "Кухня"}, {"area_id": "bedroom", "name": "Спальня"}]]
+    h._ws = ws
+    return h
+
+
+def test_sees_every_entity_with_its_room():
+    h = _house([])
+    asyncio.run(h.refresh(force=True))
+    assert set(h.devices) == {s["entity_id"] for s in STATES}
+    assert h.devices["light.kitchen"]["area"] == "Кухня"          # the room comes from its device
+    assert h.devices["sensor.bedroom_t"]["area"] == "Спальня"     # or from the entity itself
+    cat = h.catalog()
+    assert "Кухня: Світло кухня (light.kitchen)" in cat and "без кімнати" in cat
+
+
+def test_status_keeps_only_useful_attributes():
+    h = _house([])
+    asyncio.run(h.refresh(force=True))
+    rows = json.loads(asyncio.run(h.run("home_status", {"entity_ids": ["sensor.bedroom_t"]})))
+    assert rows == [{"entity_id": "sensor.bedroom_t", "name": "Температура спальня", "state": "21.5",
+                     "unit_of_measurement": "°C"}]
+
+
+def test_control_calls_the_service_of_the_entity_domain():
+    calls: list = []
+    h = _house(calls)
+    asyncio.run(h.refresh(force=True))
+    out = json.loads(asyncio.run(h.run("home_control", {"entity_id": "light.kitchen", "service": "light.turn_on",
+                                                        "data": {"brightness_pct": 40}})))
+    assert out == {"done": True, "state": "on"}
+    assert calls == [("/api/services/light/turn_on", {"brightness_pct": 40, "entity_id": "light.kitchen"})]
+
+
+def test_refuses_unknown_read_only_and_bad_services():
+    calls: list = []
+    h = _house(calls)
+    asyncio.run(h.refresh(force=True))
+    run = lambda **a: asyncio.run(h.run("home_control", a))
+    assert "not in the house" in run(entity_id="switch.nope", service="turn_on")
+    assert "only be read" in run(entity_id="sensor.bedroom_t", service="turn_on")
+    assert "bad service" in run(entity_id="light.kitchen", service="../config")
+    assert calls == []
+
+
+def test_opening_the_house_needs_a_confirmed_yes():
+    calls: list = []
+    h = _house(calls)
+    asyncio.run(h.refresh(force=True))
+    run = lambda **a: asyncio.run(h.run("home_control", a))
+    assert "needs confirmation" in run(entity_id="cover.garage", service="open_cover")
+    assert "needs confirmation" in run(entity_id="lock.front", service="unlock")
+    assert calls == []
+    assert "done" in run(entity_id="cover.blinds", service="open_cover")        # blinds are not a door
+    assert "done" in run(entity_id="lock.front", service="lock")                # locking is always fine
+    assert "done" in run(entity_id="cover.garage", service="open_cover", confirmed=True)
+    assert [c[0] for c in calls] == ["/api/services/cover/open_cover", "/api/services/lock/lock",
+                                     "/api/services/cover/open_cover"]
+
+
+def test_ha_down_is_reported_not_raised():
+    h = House(Settings(shushyk_token=TOKEN, ha_url="http://ha:8123", ha_token="tok"),
+              client=httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(500))))
+
+    async def ws(*c):
+        raise OSError("connection refused")
+    h._ws = ws
+    asyncio.run(h.refresh(force=True))
+    assert h.devices == {} and h.catalog() == "" and "refused" in h.error
+    h.devices = {"light.kitchen": {"name": "x", "area": "", "domain": "light", "device_class": ""}}
+    assert "HTTP 500" in asyncio.run(h.run("home_control", {"entity_id": "light.kitchen", "service": "turn_on"}))
+
+
+def test_announce_reaches_the_tv():
+    app = create_app(Settings(shushyk_token=TOKEN, serve_frontend=False), brain=FakeBrain())
+    with TestClient(app) as client:
+        assert client.post("/api/announce", json={"text": "Пральна машина закінчила"}).status_code == 401
+        with client.websocket_connect(f"/ws?token={TOKEN}") as ws:
+            ws.receive_json()   # session.ready
+            r = client.post("/api/announce", json={"text": "Пральна машина закінчила"}, headers=AUTH)
+            assert r.json()["ok"] is True
+            msg = ws.receive_json()
+            while msg["type"] != "announce":
+                msg = ws.receive_json()
+            assert msg["payload"]["text"] == "Пральна машина закінчила"

@@ -50,6 +50,11 @@ class Settings(BaseSettings):
     weather_refresh_seconds: int = 3600
     weather_file: str = "data/weather/state.json"   # last answer, so a restart shows the weather at once
 
+    # Home Assistant (app/house.py): Жужик sees and runs the house. HA_TOKEN = a long-lived access token from the
+    # HA user profile (Security tab); empty = no house. From the backend container the PC is host.docker.internal.
+    ha_url: str = "http://host.docker.internal:8123"
+    ha_token: str = ""
+
     # The alarm clock: one alarm at a time, kept across restarts ("" = only in memory, e.g. tests).
     alarm_file: str = "data/alarm/alarm.json"
 

@@ -8,3 +8,4 @@ def _no_real_weather(monkeypatch):
     monkeypatch.setenv("WEATHER_FILE", "")
     monkeypatch.setenv("ALARM_FILE", "")
     monkeypatch.setenv("NTP_SERVERS", "")
+    monkeypatch.setenv("HA_TOKEN", "")   # no Home Assistant unless a test brings its own

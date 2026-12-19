@@ -40,6 +40,7 @@ from .ntp import RETRY_SECONDS as NTP_RETRY_SECONDS, Ntp
 from .weather import RETRY_SECONDS as WEATHER_RETRY_SECONDS, Weather
 from .updates import Updates
 from .ears import Ears
+from .house import House
 from .version import APP_VERSION, APP_VERSION_CODE
 
 log = logging.getLogger("shushyk")
@@ -75,6 +76,12 @@ class AlarmRequest(BaseModel):
     who: str = Field(default="", max_length=40)
 
 
+class AnnounceRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=1000)
+    emotion: str = "neutral"
+    language: str = "uk"
+
+
 class SpeakRequest(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
     lang: str = "uk"
@@ -95,12 +102,14 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
         app.state.alarm = Alarm(settings, clock=app.state.ntp.now_ms)
         app.state.sockets = set()      # open TV connections: server-initiated news (weather, alarm) goes to all
         app.state.ears = Ears()        # the PC microphone program (ears/ears.py), when it is running
+        app.state.house = House(settings)   # Home Assistant: what is in the house and how to run it
         app.state.brain = brain or ClaudeBrain(settings, spend=app.state.spend,
                                                weather=lambda: app.state.weather.context_line(),
                                                alarm=lambda: app.state.alarm.context_line(),
                                                clock=app.state.ntp.now_ms,
                                                home=lambda: app.state.geo.place.city if app.state.weather.enabled
-                                               else "")
+                                               else "",
+                                               house=app.state.house if app.state.house.enabled else None)
         app.state.sessions = SessionStore(settings.history_turns, settings.session_ttl_seconds, settings.default_language)
         app.state.voice = Voice(settings.voice_url, owner)
         app.state.memory = PeopleMemory(settings.memory_path)
@@ -112,6 +121,9 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
         log.info("voice: %s", f"ElevenLabs {settings.tts_model}" if app.state.speech.enabled else "TV built-in TTS")
         ntp_task = asyncio.create_task(ntp_loop(app)) if app.state.ntp.enabled else None
         weather_task = asyncio.create_task(weather_loop(app)) if app.state.weather.enabled else None
+        if app.state.house.enabled:
+            await app.state.house.refresh(force=True)
+            log.info("house: Home Assistant %s, %s entities", settings.ha_url, len(app.state.house.devices))
         yield
         for task in (ntp_task, weather_task):
             if task:
@@ -120,6 +132,7 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
         await app.state.speech.close()
         await app.state.weather.close()
         await app.state.updates.close()
+        await app.state.house.close()
 
     app = FastAPI(title="Жужик / Shushyk AI Server", version=APP_VERSION, lifespan=lifespan)
     app.dependency_overrides[get_settings] = lambda: settings
@@ -404,7 +417,7 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
             "languages": ["uk", "en", "de", "pl"],
             "states": [s.value for s in AvatarState],
             "emotions": [e.value for e in Emotion],
-            "features": {"chat": True, "audio": request.app.state.voice.enabled, "memory": True, "smart_home": False,
+            "features": {"chat": True, "audio": request.app.state.voice.enabled, "memory": True, "smart_home": request.app.state.house.enabled,
                          "tts": request.app.state.speech.enabled},
             "tts": request.app.state.speech.stats(),
         }
@@ -434,6 +447,13 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
         except VoiceUnavailable as e:
             log.warning("stt unavailable: %s", e)
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "voice service unavailable") from e
+
+    @app.post("/api/announce", dependencies=[Depends(require_token)])
+    async def announce(body: AnnounceRequest, request: Request):
+        """Home Assistant (rest_command) asks SHUSHYK to say something on every open TV."""
+        log.info("announce: %.120s", body.text)
+        await broadcast(request.app, "announce", body.model_dump())
+        return {"ok": True, "tvs": len(request.app.state.sockets)}
 
     @app.post("/api/speak", dependencies=[Depends(require_token)])
     async def speak(body: SpeakRequest, request: Request):

@@ -12,6 +12,7 @@ import anthropic
 from pydantic import ValidationError
 
 from .. import season
+from .. import house as house_mod
 from ..config import Settings
 from ..contract import AssistantReply, AvatarState, Emotion, fallback_reply, reply_json_schema
 from ..voice import WhoSpeaks
@@ -22,6 +23,7 @@ log = logging.getLogger("shushyk.brain")
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 # A long web search can pause the server-side loop; resume it at most this many times.
 MAX_PAUSE_RESUMES = 3
+MAX_TOOL_ROUNDS = 5        # house tool calls in one turn (look, act, check)
 
 _WEEKDAYS_UK = ["понеділок", "вівторок", "середа", "четвер", "пʼятниця", "субота", "неділя"]
 
@@ -36,12 +38,14 @@ class Brain(Protocol):
 class ClaudeBrain:
     def __init__(self, settings: Settings, client: anthropic.AsyncAnthropic | None = None, spend: Any = None,
                  weather: Callable[[], str] | None = None, alarm: Callable[[], str] | None = None,
-                 clock: Callable[[], int] | None = None, home: Callable[[], str] | None = None) -> None:
+                 clock: Callable[[], int] | None = None, home: Callable[[], str] | None = None,
+                 house: Any = None) -> None:
         self._s = settings
         self._spend = spend          # adds up what every response costs (app/usage.py)
         self._weather = weather      # one line about the real weather at home (app/weather.py), "" if unknown
         self._alarm = alarm          # «Будильник: стоїть на 07:00 (завтра).» (app/alarm.py), "" when none is set
         self._home = home            # the detected home city (app/geo.py), "" if unknown
+        self._house = house          # Home Assistant (app/house.py): tools and the «Дім» list, or None
         self._clock = clock or (lambda: int(time.time() * 1000))   # NTP-corrected epoch ms (app/ntp.py)
         # Credentials come from ANTHROPIC_API_KEY or an `ant auth login` profile; never from the TV.
         # A voice turn cannot wait minutes: one retry, then SHUSHYK says he lost his thought.
@@ -50,11 +54,21 @@ class ClaudeBrain:
         self._system = build_system_prompt(settings.owner_name, settings.default_language, settings.owner_aliases)
 
     def _tools(self) -> list[dict[str, Any]]:
-        if not self._s.web_search:
-            return []
-        # No user_location: the search API rejects country "UA". The home city and time travel in the
-        # per-turn context note instead, and the model puts the city into its queries.
-        return [{"type": "web_search_20260318", "name": "web_search", "max_uses": self._s.web_search_max_uses}]
+        tools: list[dict[str, Any]] = []
+        if self._s.web_search:
+            # No user_location: the search API rejects country "UA". The home city and time travel in the
+            # per-turn context note instead, and the model puts the city into its queries.
+            tools.append({"type": "web_search_20260318", "name": "web_search", "max_uses": self._s.web_search_max_uses})
+        if self._house is not None and self._house.devices:
+            tools.extend(house_mod.TOOLS)
+        return tools
+
+    def _system_blocks(self) -> list[dict[str, Any]]:
+        blocks = [{"type": "text", "text": self._system, "cache_control": {"type": "ephemeral"}}]
+        catalog = self._house.catalog() if self._house is not None else ""
+        if catalog:   # changes rarely (re-read every ten minutes): cached as its own block after the persona
+            blocks.append({"type": "text", "text": catalog, "cache_control": {"type": "ephemeral"}})
+        return blocks
 
     def _now_note(self, who: WhoSpeaks | None = None, situation: str = "") -> str:
         """Date, time and home city: sent with every turn (after the cached prefix) so the model knows 'today'."""
@@ -101,6 +115,8 @@ class ClaudeBrain:
         self, history: list[dict[str, Any]], user_text: str, language: str, who: WhoSpeaks | None = None,
         situation: str = "",
     ) -> AssistantReply:
+        if self._house is not None:
+            await self._house.refresh()
         user_content = [{"type": "text", "text": self._now_note(who, situation)}, {"type": "text", "text": user_text}]
         history = list(history)
         if history and isinstance(history[-1].get("content"), str):
@@ -112,7 +128,7 @@ class ClaudeBrain:
         params: dict[str, Any] = dict(
             model=self._s.claude_model,
             max_tokens=self._s.claude_max_tokens,
-            system=[{"type": "text", "text": self._system, "cache_control": {"type": "ephemeral"}}],
+            system=self._system_blocks(),
             messages=messages,
             output_config={
                 "effort": self._s.claude_effort,
@@ -125,14 +141,28 @@ class ClaudeBrain:
         container: str | None = None
         try:
             response = await self._create(params)
-            # A long server-side search loop pauses; send the paused turn back unchanged to resume it.
-            for _ in range(MAX_PAUSE_RESUMES):
-                if response.stop_reason != "pause_turn":
+            pauses = rounds = 0
+            while True:
+                if response.stop_reason == "pause_turn" and pauses < MAX_PAUSE_RESUMES:
+                    # A long server-side search loop pauses; send the paused turn back unchanged to resume it.
+                    pauses += 1
+                    container = getattr(getattr(response, "container", None), "id", None) or container
+                    messages.append({"role": "assistant", "content": response.content})
+                    if container:
+                        params["container"] = container
+                elif response.stop_reason == "tool_use" and rounds < MAX_TOOL_ROUNDS and self._house is not None:
+                    # the house tools run here (Home Assistant), their results go back in the same turn
+                    rounds += 1
+                    messages.append({"role": "assistant", "content": response.content})
+                    results = []
+                    for b in response.content:
+                        if getattr(b, "type", None) == "tool_use":
+                            out = await self._house.run(b.name, dict(b.input or {}))
+                            log.info("tool %s %s -> %.160s", b.name, json.dumps(b.input, ensure_ascii=False)[:160], out)
+                            results.append({"type": "tool_result", "tool_use_id": b.id, "content": out})
+                    messages.append({"role": "user", "content": results})
+                else:
                     break
-                container = getattr(getattr(response, "container", None), "id", None) or container
-                messages.append({"role": "assistant", "content": response.content})
-                if container:
-                    params["container"] = container
                 response = await self._create(params)
         except anthropic.AuthenticationError:
             log.error("Claude rejected the credentials: set ANTHROPIC_API_KEY in .env")
