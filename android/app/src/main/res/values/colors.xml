@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="shushyk_bg">#0B1426</color>
-    <color name="shushyk_panel">#12213A</color>
-    <color name="shushyk_cyan">#48DDF5</color>
-    <color name="shushyk_blue">#368BFF</color>
-    <color name="shushyk_violet">#9068FF</color>
-    <color name="shushyk_text">#EAF7FF</color>
-    <color name="shushyk_muted">#8AA9C0</color>
+    <color name="zhuzhyk_bg">#0B1426</color>
+    <color name="zhuzhyk_panel">#12213A</color>
+    <color name="zhuzhyk_cyan">#48DDF5</color>
+    <color name="zhuzhyk_blue">#368BFF</color>
+    <color name="zhuzhyk_violet">#9068FF</color>
+    <color name="zhuzhyk_text">#EAF7FF</color>
+    <color name="zhuzhyk_muted">#8AA9C0</color>
 </resources>

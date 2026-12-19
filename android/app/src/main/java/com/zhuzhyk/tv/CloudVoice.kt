@@ -1,4 +1,4 @@
-package com.shushyk.tv
+package com.zhuzhyk.tv
 
 import android.media.AudioAttributes
 import android.media.AudioFormat
@@ -17,7 +17,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * SHUSHYK's own voice: the PC generates it (ElevenLabs) and streams it here while it is being made
+ * ZHUZHYK's own voice: the PC generates it (ElevenLabs) and streams it here while it is being made
  * (POST /api/speak, frame format in backend/app/tts.py). Playback starts with the first fifth of a second,
  * letter timings go to the page for the lips. When the PC has no voice for us, [fallback] speaks instead.
  */
@@ -44,7 +44,7 @@ class CloudVoice(
         }
         val my = gen.incrementAndGet()
         speakingId = id
-        Thread({ run(my, text, lang, id) }, "shushyk-voice").start()
+        Thread({ run(my, text, lang, id) }, "zhuzhyk-voice").start()
     }
 
     /** Cut him short. [silent]: a new phrase replaces this one, so no "done" for the old one. */
@@ -85,7 +85,7 @@ class CloudVoice(
                 if (code == 503 || code == 404) downUntil = SystemClock.elapsedRealtime() + DOWN_MS
                 return handOver(my, text, lang, id)
             }
-            val pitch = c.getHeaderField("X-Shushyk-Pitch")?.toFloatOrNull()?.coerceIn(0.8f, 1.4f) ?: 1f
+            val pitch = c.getHeaderField("X-Zhuzhyk-Pitch")?.toFloatOrNull()?.coerceIn(0.8f, 1.4f) ?: 1f
             val input = DataInputStream(BufferedInputStream(c.inputStream, 16 * 1024))
             loop@ while (alive(my)) {
                 val kind = input.read()
@@ -105,7 +105,7 @@ class CloudVoice(
                             nt.playbackParams = PlaybackParams().setPitch(pitch).setSpeed(1f)
                         }.onFailure { Log.w(TAG, "pitch not supported: $it") }
                         synchronized(lock) { if (alive(my)) track = nt else { nt.release(); return } }
-                        writer = Thread({ play(my, nt, rate, queue, text, lang, id, t0) }, "shushyk-voice-out")
+                        writer = Thread({ play(my, nt, rate, queue, text, lang, id, t0) }, "zhuzhyk-voice-out")
                             .also { it.start() }
                     }
                     'A' -> {
@@ -229,7 +229,7 @@ class CloudVoice(
     }
 
     private companion object {
-        const val TAG = "SHUSHYK-VOICE"
+        const val TAG = "ZHUZHYK-VOICE"
         const val PREBUFFER_MS = 200
         const val DOWN_MS = 60_000L
         val EOS = ByteArray(0)

@@ -1,4 +1,4 @@
-"""The PC microphone (ears/ears.py, e.g. a ReSpeaker on the PC's USB) as SHUSHYK's ears.
+"""The PC microphone (ears/ears.py, e.g. a ReSpeaker on the PC's USB) as ZHUZHYK's ears.
 
 The ears program keeps one WebSocket to /ws/ears. A TV page that wants to listen sends mic.listen; the
 backend hands it to the ears, which record one phrase, transcribe it through /api/stt and report the same
@@ -16,7 +16,7 @@ from fastapi import WebSocket
 
 from .contract import Envelope
 
-log = logging.getLogger("shushyk.ears")
+log = logging.getLogger("zhuzhyk.ears")
 
 _COMMANDS = {"mic.listen": "listen", "mic.stop": "stop", "mic.cancel": "cancel", "mic.handsfree_off": "handsfree_off"}
 

@@ -37,7 +37,7 @@ function paintFace(ctx, s) {
     ctx.fillText(String(h), c + Math.sin(a) * r, c - Math.cos(a) * r + 2);
   }
   ctx.font = `bold 20px ${FONT}`; ctx.fillStyle = '#b07a10';
-  ctx.fillText('SHUSHYK', c, c + R * 0.3);
+  ctx.fillText('ZHUZHYK', c, c + R * 0.3);
   // glass glint
   const gl = ctx.createLinearGradient(c - R, c - R, c + R * 0.2, c + R * 0.3);
   gl.addColorStop(0, 'rgba(255,255,255,0.28)'); gl.addColorStop(0.45, 'rgba(255,255,255,0)');

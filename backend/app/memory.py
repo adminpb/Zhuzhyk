@@ -1,8 +1,8 @@
-"""What SHUSHYK remembers about each person, keyed by the name their voice is tied to.
+"""What ZHUZHYK remembers about each person, keyed by the name their voice is tied to.
 
 Facts come from the model's `memory_updates` and only ever go to a person whose voice was recognized
 (or was just tied to a name), so a stranger cannot read or write someone else's memory.
-Besides facts, each person keeps when SHUSHYK last talked with them and the last few exchanges, so a
+Besides facts, each person keeps when ZHUZHYK last talked with them and the last few exchanges, so a
 conversation can pick up where it stopped yesterday ("як пройшла співбесіда?").
 Stored as one small JSON file on the PC (data/memory/people.json); nothing leaves the machine but the
 memory of the person who is talking, inside that turn's context note.
@@ -18,7 +18,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-log = logging.getLogger("shushyk.memory")
+log = logging.getLogger("zhuzhyk.memory")
 
 FORGET_PREFIXES = ("забути:", "забудь:", "forget:")
 RECENT_EXCHANGES = 4
@@ -43,9 +43,9 @@ def _ago(seconds: float) -> str:
     return "вчора" if d == 1 else f"{d} дн. тому"
 
 
-# His side of a saved exchange. "reply" since the rename to Shushyk; older files name the key after the
-# project (lumpi, then zhuzhyk, then shushyk), and a missing key must never break a conversation.
-_REPLY_KEYS = ("reply", "shushyk", "zhuzhyk", "lumpi")
+# His side of a saved exchange. "reply" since the rename to Shushyk (Zhuzhyk again since 2.0.0); older files name the key after the
+# project (lumpi, then zhuzhyk, then shushyk, then zhuzhyk again), and a missing key must never break a conversation.
+_REPLY_KEYS = ("reply", "zhuzhyk", "shushyk", "lumpi")
 
 
 def _reply(exchange: dict) -> str:
@@ -108,7 +108,7 @@ class PeopleMemory:
         return self._people.get(name or "", {}).get("seen")
 
     def last_talk(self, name: str | None, now: float | None = None) -> tuple[str, list[str]]:
-        """When SHUSHYK last talked with this person, and how that conversation ended."""
+        """When ZHUZHYK last talked with this person, and how that conversation ended."""
         p = self._people.get(name or "")
         if not p or not p.get("seen"):
             return "", []
@@ -116,12 +116,12 @@ class PeopleMemory:
         recent = [f"{e.get('who', name)}: {e.get('user', '')} — ти: {_reply(e)}" for e in p.get("recent", [])]
         return _ago(now - p["seen"]), recent
 
-    def remember_exchange(self, name: str, user_text: str, shushyk_text: str) -> None:
+    def remember_exchange(self, name: str, user_text: str, zhuzhyk_text: str) -> None:
         with self._lock:
             p = self._people.setdefault(name, {"facts": []})
             p["seen"] = time.time()
             recent = p.setdefault("recent", [])
-            recent.append({"who": name, "user": clean(user_text, 160), "reply": clean(shushyk_text, 160)})
+            recent.append({"who": name, "user": clean(user_text, 160), "reply": clean(zhuzhyk_text, 160)})
             del recent[:-RECENT_EXCHANGES]
             self._save()
 

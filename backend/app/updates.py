@@ -1,4 +1,4 @@
-"""What the newest Shushyk release is: GitHub Releases of UPDATE_REPO, for the TV app's self-update.
+"""What the newest Zhuzhyk release is: GitHub Releases of UPDATE_REPO, for the TV app's self-update.
 
 GET /api/update hands the TV {version, versionCode, apk_url, sha256, notes}. The answer is cached
 (update_check_minutes) and conditional requests (ETag) keep the unauthenticated GitHub rate limit
@@ -17,7 +17,7 @@ import httpx
 from .config import Settings
 from .version import APP_VERSION, parse, version_code
 
-log = logging.getLogger("shushyk.updates")
+log = logging.getLogger("zhuzhyk.updates")
 
 _SHA = re.compile(r"^[0-9a-f]{64}$")
 API = "https://api.github.com"
@@ -33,7 +33,7 @@ class Updates:
         self.clock = clock
         self.client = client or httpx.AsyncClient(
             timeout=httpx.Timeout(10.0, connect=5.0), follow_redirects=True,
-            headers={"User-Agent": f"shushyk-backend/{APP_VERSION}", "Accept": "application/vnd.github+json",
+            headers={"User-Agent": f"zhuzhyk-backend/{APP_VERSION}", "Accept": "application/vnd.github+json",
                      "X-GitHub-Api-Version": "2022-11-28"})
         self._etag = ""
         self._latest: dict | None = None     # the last good release (already parsed)
@@ -88,7 +88,7 @@ class Updates:
             log.warning("release tag %r is not a version", data.get("tag_name"))
             return None
         assets = data.get("assets") or []
-        apk = next((a for a in assets if a.get("name") == f"shushyk-{version}.apk"), None) \
+        apk = next((a for a in assets if a.get("name") == f"zhuzhyk-{version}.apk"), None) \
             or next((a for a in assets if str(a.get("name", "")).endswith(".apk")), None)
         url = str(apk.get("browser_download_url") or "") if apk else ""
         sha = None

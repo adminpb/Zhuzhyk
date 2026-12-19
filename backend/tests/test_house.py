@@ -35,7 +35,7 @@ def _house(calls: list) -> House:
         eid = json.loads(req.content)["entity_id"]
         return httpx.Response(200, json=[{"entity_id": eid, "state": "on"}])
 
-    h = House(Settings(shushyk_token=TOKEN, ha_url="http://ha:8123/", ha_token="tok",
+    h = House(Settings(zhuzhyk_token=TOKEN, ha_url="http://ha:8123/", ha_token="tok",
                        ha_room_aliases="Приймальня=Вітальня, зала=Нема"),
               client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
 
@@ -166,7 +166,7 @@ def test_opening_the_house_needs_a_confirmed_yes():
 
 
 def test_ha_down_is_reported_not_raised():
-    h = House(Settings(shushyk_token=TOKEN, ha_url="http://ha:8123", ha_token="tok"),
+    h = House(Settings(zhuzhyk_token=TOKEN, ha_url="http://ha:8123", ha_token="tok"),
               client=httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(500))))
 
     async def ws(*c):
@@ -179,7 +179,7 @@ def test_ha_down_is_reported_not_raised():
 
 
 def test_announce_reaches_the_tv():
-    app = create_app(Settings(shushyk_token=TOKEN, serve_frontend=False), brain=FakeBrain())
+    app = create_app(Settings(zhuzhyk_token=TOKEN, serve_frontend=False), brain=FakeBrain())
     with TestClient(app) as client:
         assert client.post("/api/announce", json={"text": "Пральна машина закінчила"}).status_code == 401
         with client.websocket_connect(f"/ws?token={TOKEN}") as ws:

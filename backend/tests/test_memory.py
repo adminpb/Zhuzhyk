@@ -5,7 +5,7 @@ from app.memory import PeopleMemory
 
 
 def test_last_talk_reads_exchanges_saved_under_old_names(tmp_path):
-    """Files written before a rename keep the old key (lumpi/zhuzhyk); a turn must not fail on them."""
+    """Files written before a rename keep the old key (lumpi/zhuzhyk/shushyk); a turn must not fail on them."""
     path = tmp_path / "people.json"
     path.write_text(json.dumps({"Оля": {"facts": [], "seen": time.time() - 60, "recent": [
         {"who": "Оля", "user": "привіт", "lumpi": "привіт, Олю"},

@@ -190,7 +190,7 @@ void main() {
 }
 `;
 const TINSEL_MAX = 18;
-const TINSEL_KEY = 'shushyk.tinsel';
+const TINSEL_KEY = 'zhuzhyk.tinsel';
 const BULB_COLORS = [[1, 0.16, 0.12], [0.2, 0.85, 0.3], [0.28, 0.5, 1], [1, 0.78, 0.18], [1, 0.32, 0.78]];
 
 function canvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }

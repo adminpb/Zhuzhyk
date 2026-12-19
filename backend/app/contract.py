@@ -1,4 +1,4 @@
-"""SHUSHYK API contract v1: the reply Claude must return and the WebSocket envelopes.
+"""ZHUZHYK API contract v1: the reply Claude must return and the WebSocket envelopes.
 
 The TV animation controller only knows the values listed here. Anything else
 coming from the model is coerced to a safe default instead of reaching the TV.
@@ -63,7 +63,7 @@ class Gesture(str, Enum):
 
 
 class Command(str, Enum):
-    """Something SHUSHYK does himself right after speaking, because someone asked him to."""
+    """Something ZHUZHYK does himself right after speaking, because someone asked him to."""
 
     none = "none"
     sleep = "sleep"                  # go to sleep (wakes when called by name or by the remote)
@@ -129,7 +129,7 @@ def clip_alarm_message(v: Any) -> str:
 
 
 class AssistantReply(BaseModel):
-    """What one SHUSHYK turn produces (readme §9.1)."""
+    """What one ZHUZHYK turn produces (readme §9.1)."""
 
     text: str = Field(min_length=1, max_length=2000)
     language: str = "uk"

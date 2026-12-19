@@ -1,4 +1,4 @@
-package com.shushyk.tv
+package com.zhuzhyk.tv
 
 import android.app.Activity
 import android.graphics.Color
@@ -66,7 +66,7 @@ class SettingsActivity : Activity() {
 
         column.addView(row("IP-адреса ПК (backend)", hostEdit))
         column.addView(row("Порт", portEdit))
-        column.addView(row("Токен доступу (SHUSHYK_TOKEN)", tokenEdit))
+        column.addView(row("Токен доступу (ZHUZHYK_TOKEN)", tokenEdit))
         column.addView(row("Мова", cycler(Prefs.LANGUAGES, { language }, { language = it }, LANG_NAMES)))
         column.addView(row("Якість графіки", cycler(Prefs.QUALITIES, { quality }, { quality = it }, QUALITY_NAMES)))
         column.addView(row("Мікрофон", cycler(Prefs.MIC_MODES, { micMode }, { micMode = it }, MIC_NAMES)))

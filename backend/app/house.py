@@ -22,7 +22,7 @@ import websockets
 
 from .config import Settings
 
-log = logging.getLogger("shushyk.house")
+log = logging.getLogger("zhuzhyk.house")
 
 CATALOG_TTL = 600          # s: the list of entities is re-read every ten minutes
 # Not for him: HA's own plumbing. With the entities HA marks as settings or diagnostics (Zigbee link quality,

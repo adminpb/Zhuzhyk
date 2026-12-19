@@ -1,4 +1,4 @@
-"""Жужик / Shushyk AI Server: REST + WebSocket gateway between the TV and Claude."""
+"""Жужик / Zhuzhyk AI Server: REST + WebSocket gateway between the TV and Claude."""
 
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ from .ears import Ears
 from .house import House
 from .version import APP_VERSION, APP_VERSION_CODE
 
-log = logging.getLogger("shushyk")
+log = logging.getLogger("zhuzhyk")
 
 _TOKEN_IN_URL = re.compile(r"(token=)[^&\s\"']+")
 _NAME_JUNK = re.compile(r"[\[\]{}<>\"«»()\r\n\t]")
@@ -117,8 +117,8 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
                                              else None, max_facts=60)
         app.state.speech = Speech(settings)
         app.state.updates = updates or Updates(settings)   # newest GitHub release, asked lazily by the TV
-        log.info("Shushyk %s", APP_VERSION)
-        log.info("SHUSHYK server up, model=%s effort=%s voice=%s", settings.claude_model, settings.claude_effort,
+        log.info("Zhuzhyk %s", APP_VERSION)
+        log.info("ZHUZHYK server up, model=%s effort=%s voice=%s", settings.claude_model, settings.claude_effort,
                  settings.voice_url or "off")
         log.info("voice: %s", f"ElevenLabs {settings.tts_model}" if app.state.speech.enabled else "TV built-in TTS")
         ntp_task = asyncio.create_task(ntp_loop(app)) if app.state.ntp.enabled else None
@@ -136,7 +136,7 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
         await app.state.updates.close()
         await app.state.house.close()
 
-    app = FastAPI(title="Жужик / Shushyk AI Server", version=APP_VERSION, lifespan=lifespan)
+    app = FastAPI(title="Жужик / Zhuzhyk AI Server", version=APP_VERSION, lifespan=lifespan)
     app.dependency_overrides[get_settings] = lambda: settings
     # The TV page is served from https://appassets.androidplatform.net, so it is cross-origin.
     # The bearer token, not the origin, is what protects the API.
@@ -391,7 +391,7 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
             await asyncio.sleep(settings.weather_refresh_seconds if ok else WEATHER_RETRY_SECONDS)
 
     def situation_note(payload: dict) -> str:
-        """What the TV knows about the moment: SHUSHYK was asleep and this voice woke him."""
+        """What the TV knows about the moment: ZHUZHYK was asleep and this voice woke him."""
         try:
             slept = float(payload.get("woke_after_min") or 0)
         except (TypeError, ValueError):
@@ -457,21 +457,21 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
 
     @app.post("/api/announce", dependencies=[Depends(require_token)])
     async def announce(body: AnnounceRequest, request: Request):
-        """Home Assistant (rest_command) asks SHUSHYK to say something on every open TV."""
+        """Home Assistant (rest_command) asks ZHUZHYK to say something on every open TV."""
         log.info("announce: %.120s", body.text)
         await broadcast(request.app, "announce", body.model_dump())
         return {"ok": True, "tvs": len(request.app.state.sockets)}
 
     @app.post("/api/speak", dependencies=[Depends(require_token)])
     async def speak(body: SpeakRequest, request: Request):
-        """SHUSHYK's voice, streamed while it is generated (frame format in app/tts.py). 503 = use the TV's own voice."""
+        """ZHUZHYK's voice, streamed while it is generated (frame format in app/tts.py). 503 = use the TV's own voice."""
         try:
             frames = await request.app.state.speech.speak(body.text, body.lang, body.speed)
         except TtsUnavailable as e:
             log.info("speak: TV voice instead (%s)", e)
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "tts unavailable") from e
-        return StreamingResponse(frames, media_type="application/x-shushyk-speech",
-                                 headers={"X-Shushyk-Pitch": f"{request.app.state.speech.pitch:.3f}"})
+        return StreamingResponse(frames, media_type="application/x-zhuzhyk-speech",
+                                 headers={"X-Zhuzhyk-Pitch": f"{request.app.state.speech.pitch:.3f}"})
 
     @app.get("/api/usage", dependencies=[Depends(require_token)])
     async def usage(request: Request):

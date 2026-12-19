@@ -12,7 +12,7 @@ TOKEN = "test-token-0123456789"
 
 
 def _app():
-    return create_app(Settings(shushyk_token=TOKEN, serve_frontend=False))
+    return create_app(Settings(zhuzhyk_token=TOKEN, serve_frontend=False))
 
 
 def _until(ws, type_):

@@ -1,4 +1,4 @@
-"""The one version of Shushyk: the root VERSION file (copied into the Docker image next to app/).
+"""The one version of Zhuzhyk: the root VERSION file (copied into the Docker image next to app/).
 
 APP_VERSION env wins (handy for tests and odd deployments); otherwise the first VERSION file found walking up
 from this module: /srv/backend/VERSION in the image, <repo>/VERSION in a checkout.

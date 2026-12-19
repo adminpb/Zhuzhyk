@@ -1,4 +1,4 @@
-# Жужик / Shushyk — Runbook
+# Жужик / Zhuzhyk — Runbook
 
 Специфікація продукту — `readme.md` у корені (README.md поруч не створювати: Windows не розрізняє регістр).
 
@@ -20,13 +20,13 @@
 2. Вставте свій ключ у рядок `ANTHROPIC_API_KEY=` (без лапок).
 3. Ключ нікому не пересилайте і в чат не вставляйте: він живе тільки на ПК і в контейнері.
 
-`SHUSHYK_TOKEN` у `.env` уже згенеровано — це пароль між TV і сервером. Його вводять в Settings на телевізорі.
-Старий `SHUSHYK_TOKEN` тимчасово приймається для сумісності.
+`ZHUZHYK_TOKEN` у `.env` уже згенеровано — це пароль між TV і сервером. Його вводять в Settings на телевізорі.
+Старий `ZHUZHYK_TOKEN` тимчасово приймається для сумісності.
 
 ## 2. Запуск сервера
 
 ```powershell
-cd Shushyk   # the folder you cloned the repo into
+cd Zhuzhyk   # the folder you cloned the repo into
 docker compose up -d --build     # зібрати і запустити
 docker compose logs -f backend   # журнал
 docker compose restart backend   # після зміни .env
@@ -38,7 +38,7 @@ docker compose down              # зупинити
 ## 3. Перегляд у браузері
 
 ```
-http://<PC-LAN-IP>:8000/?token=<SHUSHYK_TOKEN>&debug=1
+http://<PC-LAN-IP>:8000/?token=<ZHUZHYK_TOKEN>&debug=1
 ```
 
 `debug=1` показує панель з FPS і кнопками емоцій/жестів для перевірки міміки.
@@ -49,7 +49,7 @@ http://<PC-LAN-IP>:8000/?token=<SHUSHYK_TOKEN>&debug=1
 - TV бачить порт 8000 на ПК (перевірено 16.12.2026). Якщо колись перестане — швидше за все, Windows Firewall; правило (PowerShell від адміністратора):
 
 ```powershell
-New-NetFirewallRule -DisplayName "Shushyk backend 8000" -Direction Inbound -Protocol TCP -LocalPort 8000 -Action Allow -Profile Private
+New-NetFirewallRule -DisplayName "Zhuzhyk backend 8000" -Direction Inbound -Protocol TCP -LocalPort 8000 -Action Allow -Profile Private
 ```
 
 - Сервер не виставляти в інтернет: тільки домашня LAN.
@@ -57,7 +57,7 @@ New-NetFirewallRule -DisplayName "Shushyk backend 8000" -Direction Inbound -Prot
 ## 5. Тести backend
 
 ```powershell
-cd Shushyk\backend
+cd Zhuzhyk\backend
 python -m venv .venv                      # один раз
 .venv\Scripts\python -m pip install -r requirements-dev.txt
 .venv\Scripts\python -m pytest -q
@@ -67,5 +67,5 @@ python -m venv .venv                      # один раз
 
 ```powershell
 adb connect <TV-LAN-IP>:5555
-adb -s <TV-LAN-IP>:5555 logcat -s SHUSHYK chromium
+adb -s <TV-LAN-IP>:5555 logcat -s ZHUZHYK chromium
 ```

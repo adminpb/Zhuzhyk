@@ -1,4 +1,4 @@
-// SHUSHYK face rig: every controllable parameter of the face, with its rest value and
+// ZHUZHYK face rig: every controllable parameter of the face, with its rest value and
 // how fast/bouncy it moves. Emotions and states are partial overrides of these values.
 
 export const PARAMS = {

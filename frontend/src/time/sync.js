@@ -7,7 +7,7 @@ import { syncPrecise } from './kyiv.js';
 const BURST = 3, GAP_MS = 300, WAIT_MS = 1500, MAX_RTT = 600;
 const EVERY_MS = 10 * 60e3, RETRY_MS = 20e3, MAX_RETRIES = 4;
 
-/** getClient() -> the current ShushykClient (it is replaced when the settings change). */
+/** getClient() -> the current ZhuzhykClient (it is replaced when the settings change). */
 export function createTimeSync(getClient, log = () => {}) {
   let samples = null;       // the burst in progress: [{ off, rtt }]
   let timers = [];

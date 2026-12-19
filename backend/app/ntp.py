@@ -18,7 +18,7 @@ import struct
 import time
 from typing import Awaitable, Callable
 
-log = logging.getLogger("shushyk.ntp")
+log = logging.getLogger("zhuzhyk.ntp")
 
 NTP_EPOCH = 2_208_988_800      # seconds from 1900-01-01 (NTP) to 1970-01-01 (Unix)
 PORT = 123

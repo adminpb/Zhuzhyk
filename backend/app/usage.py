@@ -1,4 +1,4 @@
-"""What SHUSHYK costs: Claude tokens counted from every reply, the ElevenLabs balance read from the account.
+"""What ZHUZHYK costs: Claude tokens counted from every reply, the ElevenLabs balance read from the account.
 
 Claude: the regular API key cannot read the organization's bill, so every response's usage is added up here
 (per calendar month) and priced with the list prices below. ElevenLabs: the subscription endpoint gives the
@@ -14,7 +14,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-log = logging.getLogger("shushyk.usage")
+log = logging.getLogger("zhuzhyk.usage")
 
 # $ per million tokens: input, output, cache read. Cache writes (5 min) cost 1.25x input.
 PRICES = {
@@ -88,7 +88,7 @@ class Spend:
 
 
 def note(claude: dict, voice: dict) -> str:
-    """One line for SHUSHYK's context in every turn: what he costs (Anthropic, ElevenLabs, together)."""
+    """One line for ZHUZHYK's context in every turn: what he costs (Anthropic, ElevenLabs, together)."""
     since = claude.get("since", "")
     counted = f"; сервер рахує лише з {since}, раніших витрат не видно" if since else ""
     usd = claude.get("usd", 0.0)

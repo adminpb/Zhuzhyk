@@ -2,8 +2,8 @@
 # a push without a version bump only runs the tests (the tag v<VERSION> already exists).
 #
 # Publishes:
-#   - GitHub Release v<VERSION> with shushyk-<VERSION>.apk + SHA256SUMS (the TVs update from it)
-#   - ghcr.io/<owner>/shushyk-backend|voice|updater:<VERSION> and :latest (the PCs update from them)
+#   - GitHub Release v<VERSION> with zhuzhyk-<VERSION>.apk + SHA256SUMS (the TVs update from it)
+#   - ghcr.io/<owner>/zhuzhyk-backend|voice|updater:<VERSION> and :latest (the PCs update from them)
 # The release is created last, after the APK and all images exist, so an updater never sees a half release.
 #
 # Secrets (Settings -> Secrets and variables -> Actions):
@@ -100,7 +100,7 @@ jobs:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
           if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "::error::Secret ANDROID_KEYSTORE_BASE64 is missing. Without the same key every TV would have to uninstall Shushyk to update."
+            echo "::error::Secret ANDROID_KEYSTORE_BASE64 is missing. Without the same key every TV would have to uninstall Zhuzhyk to update."
             exit 1
           fi
           echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
@@ -123,13 +123,13 @@ jobs:
           "$BT/apksigner" verify --print-certs "$APK" | grep -i "SHA-256"
           "$BT/aapt2" dump badging "$APK" | head -1 | tee /dev/stderr | grep -q "versionName='$VERSION'"
           mkdir -p dist
-          cp "$APK" "dist/shushyk-$VERSION.apk"
+          cp "$APK" "dist/zhuzhyk-$VERSION.apk"
           rm -f "$RUNNER_TEMP/release.keystore"
 
       - uses: actions/upload-artifact@v4
         with:
           name: apk
-          path: dist/shushyk-*.apk
+          path: dist/zhuzhyk-*.apk
           if-no-files-found: error
           retention-days: 7
 
@@ -160,7 +160,7 @@ jobs:
             platforms: linux/amd64,linux/arm64
     env:
       VERSION: ${{ needs.version.outputs.version }}
-      IMAGE: ghcr.io/${{ needs.version.outputs.owner }}/shushyk-${{ matrix.name }}
+      IMAGE: ghcr.io/${{ needs.version.outputs.owner }}/zhuzhyk-${{ matrix.name }}
     steps:
       - name: Free disk space (the voice image carries the CUDA libraries)
         if: matrix.name == 'voice'
@@ -185,7 +185,7 @@ jobs:
             type=raw,value=${{ env.VERSION }}
             type=raw,value=latest
           labels: |
-            org.opencontainers.image.title=shushyk-${{ matrix.name }}
+            org.opencontainers.image.title=zhuzhyk-${{ matrix.name }}
             org.opencontainers.image.version=${{ env.VERSION }}
       - uses: docker/build-push-action@v6
         with:
@@ -217,7 +217,7 @@ jobs:
       - name: Checksums
         working-directory: dist
         run: |
-          sha256sum shushyk-*.apk > SHA256SUMS
+          sha256sum zhuzhyk-*.apk > SHA256SUMS
           cat SHA256SUMS
       - name: Release notes from CHANGELOG.md
         run: |
@@ -227,16 +227,16 @@ jobs:
             f && /^\[[^]]+\]: / { exit }
             f { print }
           ' CHANGELOG.md > notes.md
-          [ -s notes.md ] || echo "Shushyk $VERSION" > notes.md
+          [ -s notes.md ] || echo "Zhuzhyk $VERSION" > notes.md
           cat >> notes.md <<EOF
 
           ---
-          **TV / Телевізор:** \`shushyk-$VERSION.apk\` - Жужик оновиться сам; вручну: \`adb install -r shushyk-$VERSION.apk\`.
+          **TV / Телевізор:** \`zhuzhyk-$VERSION.apk\` - Жужик оновиться сам; вручну: \`adb install -r zhuzhyk-$VERSION.apk\`.
           **PC / ПК:** \`docker compose pull && docker compose up -d\` (or wait for the updater service).
-          Images: \`ghcr.io/$OWNER/shushyk-backend:$VERSION\`, \`ghcr.io/$OWNER/shushyk-voice:$VERSION\`, \`ghcr.io/$OWNER/shushyk-updater:$VERSION\`
+          Images: \`ghcr.io/$OWNER/zhuzhyk-backend:$VERSION\`, \`ghcr.io/$OWNER/zhuzhyk-voice:$VERSION\`, \`ghcr.io/$OWNER/zhuzhyk-updater:$VERSION\`
           EOF
           cat notes.md
       - name: Create release v${{ env.VERSION }}
         run: |
-          gh release create "v$VERSION" dist/shushyk-*.apk dist/SHA256SUMS \
+          gh release create "v$VERSION" dist/zhuzhyk-*.apk dist/SHA256SUMS \
             --target "$GITHUB_SHA" --title "Жужик v$VERSION" --notes-file notes.md --latest

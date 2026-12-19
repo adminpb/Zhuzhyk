@@ -5,7 +5,7 @@ plugins {
     alias(libs.plugins.kotlin.android)
 }
 
-// The one version of Shushyk: the repo's root VERSION file ("1.2.3").
+// The one version of Zhuzhyk: the repo's root VERSION file ("1.2.3").
 // versionCode = major*10000 + minor*100 + patch, so every release installs over the previous one.
 val appVersion: String = rootProject.layout.projectDirectory.file("../VERSION").asFile.readText().trim().removePrefix("v")
 val appVersionCode: Int = Regex("""^(\d+)\.(\d+)\.(\d+)""").find(appVersion)?.destructured
@@ -17,11 +17,11 @@ val appVersionCode: Int = Regex("""^(\d+)\.(\d+)\.(\d+)""").find(appVersion)?.de
 val releaseKeystore: File? = System.getenv("ANDROID_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }?.let(::File)
 
 android {
-    namespace = "com.shushyk.tv"
+    namespace = "com.zhuzhyk.tv"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.shushyk.tv"
+        applicationId = "com.zhuzhyk.tv"
         minSdk = 28
         targetSdk = 36
         versionCode = appVersionCode
