@@ -9,6 +9,16 @@ All notable changes to Zhuzhyk are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.0.2] - 2026-12-19
+
+### Fixed / Виправлено
+
+- 🔇 Whisper більше не будить Жужика вигаданим іменем: фрази лише з імен, двічі й більше («Жужика Жужика»,
+  «Жужик Жужик, Вовчик Жужика Жужика»), які він «чує» в шумі, відкидаються. Одне «Жужику!» працює.
+  Name-only phrases Whisper makes up from noise no longer wake him; a single call still does.
+- 🙏 На голе «Дякую.» без імені він не відповідає (Whisper вигадує його з тиші).
+  A bare «Дякую.» without his name gets no answer.
+
 ## [2.0.1] - 2026-12-19
 
 ### Fixed / Виправлено
@@ -90,7 +100,8 @@ All notable changes to Zhuzhyk are documented here. The format follows
 - 🏷️ Версія в кутку екрана (`v.1.0.0`), єдине джерело версії - файл `VERSION`.
   The version in the screen corner (`v.1.0.0`), one source of truth - the `VERSION` file.
 
-[Unreleased]: https://github.com/adminpb/Zhuzhyk/compare/v2.0.1...HEAD
+[Unreleased]: https://github.com/adminpb/Zhuzhyk/compare/v2.0.2...HEAD
+[2.0.2]: https://github.com/adminpb/Zhuzhyk/compare/v2.0.1...v2.0.2
 [2.0.1]: https://github.com/adminpb/Zhuzhyk/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/adminpb/Zhuzhyk/compare/v1.1.0...v2.0.0
 [1.1.0]: https://github.com/adminpb/Zhuzhyk/compare/v1.0.0...v1.1.0
