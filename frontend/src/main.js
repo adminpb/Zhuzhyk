@@ -330,7 +330,7 @@ native.on('stt.ready', () => { if (listenMode === 'push' || listenMode === 'foll
 native.on('stt.level', ({ rms }) => { face.voice = Math.min(1, rms || 0); });
 native.on('stt.partial', ({ text }) => { if (text) subtitle(text, 'user'); });
 native.on('stt.begin', () => {
-  face.hearing = state !== 'sleeping';   // a hand to the antenna: "I hear you"
+  face.hearing = state !== 'sleeping' && earLevel(performance.now()) > 0;   // a hand to the antenna: "I hear you"
   if (listenMode === 'wake' && state === 'sleeping') { wakeFails = 0; face.impulse('squash', 0.8); }   // stirs in his sleep
   else if (listenMode === 'follow') subtitle(UK.listening, 'hint');
   if (listenMode === 'push' || listenMode === 'follow') alarm.interaction('speech');
@@ -519,10 +519,11 @@ let lastFps = 0;
 
 // The TV renders a steady 30 fps (every other 60 Hz vsync): even motion beats a jittery 26-45.
 const FRAME_MS = native.isNative ? 1000 / 30 : 0;
-// the mic is open: softer rings while he only waits for his name, bright ones while any phrase is for him
+// ripples only while he really listens to someone: called by name (push / follow) or within 30 s of his
+// last reply; not while the room ear just waits for his name
 function earLevel(now) {
   if (!listenMode) return 0;
-  return listenMode === 'wake' && now > talkUntil ? 0.5 : 1;
+  return listenMode === 'wake' && now > talkUntil ? 0 : 1;
 }
 
 function frame(now) {

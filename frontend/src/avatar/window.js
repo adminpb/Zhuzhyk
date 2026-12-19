@@ -11,6 +11,7 @@
 // the lightning flash lights the frame too.
 
 import * as THREE from '../../vendor/three.module.min.js';
+import { festive } from '../season.js';
 
 // world positions of the calendar and the clock (world.js) — the mullions go behind them
 export const MULLION_AT = [new THREE.Vector3(-3.25, 0.45, -1.2), new THREE.Vector3(3.35, 0.45, -1.2)];
@@ -100,6 +101,59 @@ void main() {
 `;
 
 // ------------------------------------------------------------------ painted textures
+// ---- the holidays: a garland under the top rail (bulbs: quads in clip space, premultiplied "over" + glow)
+const bulbVertex = /* glsl */ `
+attribute vec2 aCorner;
+attribute vec3 aColor;
+attribute float aPhase;
+uniform float uTime;
+uniform float uAspect;
+uniform float uSize;
+varying vec2 vC;
+varying vec3 vCol;
+varying float vOn;
+void main() {
+  vC = aCorner * 3.0; vCol = aColor;
+  // calm: every bulb breathes slowly on its own beat, the colours drift through the string in waves
+  float s = 0.5 + 0.5 * sin(uTime * (0.5 + 0.3 * fract(aPhase * 7.31)) + aPhase * 6.2831);
+  vOn = 0.15 + 0.85 * s * s * (3.0 - 2.0 * s);
+  gl_Position = vec4(position.xy + aCorner * vec2(uSize / uAspect, uSize) * 3.0, 0.0, 1.0);
+}
+`;
+const bulbFragment = /* glsl */ `
+uniform vec3 uLight;
+uniform float uNight;
+varying vec2 vC;
+varying vec3 vCol;
+varying float vOn;
+void main() {
+  vec2 b = vec2(vC.x / 0.72, vC.y + 0.2);
+  float d = length(b);
+  float body = smoothstep(1.0, 0.82, d);
+  float cap = step(abs(vC.x), 0.42) * step(0.62, vC.y) * step(vC.y, 1.2);
+  vec3 lit = vCol * (0.45 + 0.75 * vOn) + vec3(1.0) * pow(max(0.0, 1.0 - length(b - vec2(-0.32, 0.38)) * 2.4), 2.0) * 0.7;
+  vec3 glass = mix(vCol * 0.3 * uLight, lit, vOn);
+  vec3 capCol = vec3(0.16, 0.2, 0.12) * uLight;
+  float a = max(body, cap);
+  vec3 col = mix(glass * body, capCol, cap);
+  float glow = exp(-dot(vC, vC) * 0.32) * vOn * (0.18 + 0.5 * uNight) * (1.0 - a);
+  gl_FragColor = vec4(col + vCol * glow, a);
+}
+`;
+const wireVertex = /* glsl */ `void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+const wireFragment = /* glsl */ `uniform vec3 uLight; void main() { gl_FragColor = vec4(vec3(0.1, 0.16, 0.09) * uLight, 1.0); }`;
+const spriteVertex = /* glsl */ `
+varying vec2 vUv;
+void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
+`;
+const spriteFragment = /* glsl */ `
+uniform sampler2D uTex;
+uniform vec3 uLight;
+varying vec2 vUv;
+void main() { vec4 t = texture2D(uTex, vUv); gl_FragColor = vec4(t.rgb * uLight, t.a); }
+`;
+const BULB_COLORS = [[1, 0.16, 0.12], [0.2, 0.85, 0.3], [0.28, 0.5, 1], [1, 0.78, 0.18], [1, 0.32, 0.78]];
+
 function canvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
 function rng(seed) {
   return () => {
@@ -198,6 +252,44 @@ function paintFrost() {
 }
 
 /** A raindrop with a short wet trail above it: 32x192 (drop at the bottom). */
+// a fir sprig with three glass baubles, hanging from the top rail over the wall calendar
+function paintSprig() {
+  const W = 512, H = 288, c = canvas(W, H), g = c.getContext('2d'), r = rng(7);
+  const stem = (t) => [20 + t * 470, 34 + t * 70 + Math.sin(t * 3.1) * 14];
+  const needles = (x0, y0, x1, y1, n, len) => {
+    for (let i = 0; i < n; i++) {
+      const t = r(), x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t, a = Math.atan2(y1 - y0, x1 - x0);
+      for (const side of [-1, 1]) {
+        const ang = a + side * (0.9 + r() * 0.5) + 0.35, L = len * (0.7 + r() * 0.5);
+        g.strokeStyle = ['#173f24', '#1f5230', '#2a6a3b', '#3d8650'][Math.floor(r() * 4)];
+        g.lineWidth = 2.6; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(ang) * L, y + Math.sin(ang) * L); g.stroke();
+      }
+    }
+  };
+  g.lineCap = 'round';
+  // twigs off the main stem
+  const twigs = [];
+  for (let i = 0; i < 7; i++) {
+    const t = 0.1 + i * 0.12, [x, y] = stem(t), side = i % 2 ? 1 : -1;
+    twigs.push([x, y, x + 60 + r() * 40, y + side * (30 + r() * 20) + 12]);
+  }
+  g.strokeStyle = '#5a3a22'; g.lineWidth = 6;
+  g.beginPath(); for (let i = 0; i <= 30; i++) { const [x, y] = stem(i / 30); i ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke();
+  g.lineWidth = 3; for (const [x0, y0, x1, y1] of twigs) { g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); }
+  for (let i = 0; i < 30; i++) { const [x0, y0] = stem(i / 30), [x1, y1] = stem((i + 1) / 30); needles(x0, y0, x1, y1, 9, 26); }
+  for (const [x0, y0, x1, y1] of twigs) needles(x0, y0, x1, y1, 16, 20);
+  // baubles on threads
+  for (const [t, drop, rad, col, dark] of [[0.3, 92, 34, '#e0262c', '#6e0a10'], [0.58, 118, 30, '#f2c230', '#8a5a08'], [0.84, 80, 26, '#2f62e8', '#0c2470']]) {
+    const [x, y] = stem(t), cy = y + drop;
+    g.strokeStyle = '#d9c58a'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x, y); g.lineTo(x, cy - rad - 6); g.stroke();
+    g.fillStyle = '#c9a646'; g.fillRect(x - 7, cy - rad - 8, 14, 10);
+    const gr = g.createRadialGradient(x - rad * 0.35, cy - rad * 0.4, rad * 0.08, x, cy, rad);
+    gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.18, col); gr.addColorStop(0.85, dark); gr.addColorStop(1, dark);
+    g.fillStyle = gr; g.beginPath(); g.arc(x, cy, rad, 0, Math.PI * 2); g.fill();
+  }
+  return c;
+}
+
 function paintDrop() {
   const W = 32, H = 192, c = canvas(W, H), g = c.getContext('2d');
   const tr = g.createLinearGradient(0, 0, 0, H - 32);
@@ -281,11 +373,66 @@ export class WindowFrame {
     this.drops = new THREE.Mesh(dg, new THREE.ShaderMaterial({ vertexShader: dropVertex, fragmentShader: dropFragment, uniforms: this.dropU, transparent: true, depthTest: false, depthWrite: false }));
     this.drops.renderOrder = -13; this.drops.frustumCulled = false; this.drops.visible = false;
 
+    // ---- the holidays: a garland under the top rail and a fir sprig over the calendar
+    this.festive = festive();
+    this.bulbMax = 64;
+    const bn = this.bulbMax, bc = new Float32Array(bn * 8), bp = new Float32Array(bn * 4);
+    for (let i = 0; i < bn; i++) bc.set([-1, -1, 1, -1, -1, 1, 1, 1], i * 8);
+    const bg = new THREE.BufferGeometry();
+    bg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(bn * 12), 3));
+    bg.setAttribute('aCorner', new THREE.BufferAttribute(bc, 2));
+    bg.setAttribute('aColor', new THREE.BufferAttribute(new Float32Array(bn * 12), 3));
+    bg.setAttribute('aPhase', new THREE.BufferAttribute(bp, 1));
+    bg.setIndex(quadIndex(bn));
+    this.bulbU = { uTime: { value: 0 }, uAspect: { value: 1.78 }, uSize: { value: 0.016 }, uLight: { value: new THREE.Vector3(1, 1, 1) }, uNight: { value: 0 } };
+    this.bulbs = new THREE.Mesh(bg, new THREE.ShaderMaterial({
+      vertexShader: bulbVertex, fragmentShader: bulbFragment, uniforms: this.bulbU, transparent: true, depthTest: false, depthWrite: false,
+      blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    }));
+    this.bulbs.renderOrder = -6; this.bulbs.frustumCulled = false; this.bulbs.visible = false;
+    this.wireU = { uLight: this.bulbU.uLight };
+    this.wire = new THREE.Line(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ vertexShader: wireVertex, fragmentShader: wireFragment, uniforms: this.wireU, transparent: true, depthTest: false, depthWrite: false }));
+    this.wire.renderOrder = -6.5; this.wire.frustumCulled = false; this.wire.visible = false;
+    const sg = new THREE.BufferGeometry();
+    sg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(12), 3));
+    sg.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([0, 1, 1, 1, 0, 0, 1, 0]), 2));
+    sg.setIndex([0, 2, 1, 2, 3, 1]);
+    this.sprigU = { uTex: { value: null }, uLight: this.bulbU.uLight };
+    this.sprig = new THREE.Mesh(sg, new THREE.ShaderMaterial({ vertexShader: spriteVertex, fragmentShader: spriteFragment, uniforms: this.sprigU, transparent: true, depthTest: false, depthWrite: false }));
+    this.sprig.renderOrder = -7; this.sprig.frustumCulled = false; this.sprig.visible = false;
+
     this.level = { frost: 0, mist: 0, drops: 0 };
     this.time = 0;
   }
 
-  get meshes() { return [this.frame, this.frost, this.mist, this.drops]; }
+  get meshes() { return [this.frame, this.frost, this.mist, this.drops, this.sprig, this.wire, this.bulbs]; }
+
+  /** The garland: scallops along the top rail, bulbs hanging from the wire; the sprig over the left mullion. */
+  buildFestive(aspect, mx, yTop, post) {
+    const x0 = -1 + post, x1 = 1 - post, n = Math.max(4, Math.round((x1 - x0) / 0.24)), w = (x1 - x0) / n, sag = 0.05;
+    const wireY = (x) => { const t = ((x - x0) / w) % 1; return yTop - 0.012 - sag * Math.sin(Math.PI * t); };
+    const pts = [];
+    for (let i = 0; i <= n * 12; i++) { const x = x0 + (x1 - x0) * i / (n * 12); pts.push(new THREE.Vector3(x, wireY(Math.min(x, x1 - 1e-6)), 0)); }
+    this.wire.geometry.setFromPoints(pts);
+    const P = this.bulbs.geometry.attributes.position.array, C = this.bulbs.geometry.attributes.aColor.array, F = this.bulbs.geometry.attributes.aPhase.array;
+    const r = rng(23);
+    let k = 0;
+    for (let s = 0; s < n && k < this.bulbMax; s++) {
+      for (const t of [0.17, 0.39, 0.61, 0.83]) {
+        if (k >= this.bulbMax) break;
+        const x = x0 + (s + t) * w, y = wireY(x) - 0.016 * 1.1;
+        const ci = k % BULB_COLORS.length;
+        for (let v = 0; v < 4; v++) { P.set([x, y, 0], (k * 4 + v) * 3); C.set(BULB_COLORS[ci], (k * 4 + v) * 3); F[k * 4 + v] = ci / BULB_COLORS.length + r() * 0.15; }
+        k++;
+      }
+    }
+    this.bulbs.geometry.setDrawRange(0, k * 6);
+    for (const a of ['position', 'aColor', 'aPhase']) this.bulbs.geometry.attributes[a].needsUpdate = true;
+    // sprig: 512×288 texture, about a sixth of the screen wide, its stem along the top rail
+    const h = 0.36, wd = h * (512 / 288) / aspect, cx = mx[0], top = yTop + 0.035;
+    this.sprig.geometry.attributes.position.array.set([cx - wd * 0.22, top, 0, cx + wd * 0.78, top, 0, cx - wd * 0.22, top - h, 0, cx + wd * 0.78, top - h, 0]);
+    this.sprig.geometry.attributes.position.needsUpdate = true;
+  }
 
   /** Clip-space x of a world point seen by the scene camera. */
   project(v, aspect) {
@@ -344,6 +491,8 @@ export class WindowFrame {
     fillGlass(this.mistGeo, [[-1, yBot, 2, 0.24]], true);
     this.dropU.uPaneY.value.set(yBot, yTop);
     this.dropU.uAspect.value = aspect;
+    this.bulbU.uAspect.value = aspect;
+    if (this.festive) this.buildFestive(aspect, mx, yTop, post);
   }
 
   /**
@@ -369,6 +518,14 @@ export class WindowFrame {
     G.set(0.34 * n * k, 0.2 * n * k, 0.08 * n * k);
 
     // glass: ease levels (frost creeps slowly, rain comes and goes in seconds)
+    this.sprig.visible = this.wire.visible = this.bulbs.visible = this.festive;
+    if (this.festive) {
+      if (!this.sprigU.uTex.value) this.sprigU.uTex.value = tex(paintSprig());
+      this.bulbU.uLight.value.copy(L);
+      this.bulbU.uNight.value = n;
+      this.bulbU.uTime.value = this.time;
+    }
+
     lv.frost = ease(lv.frost, s.frost, dt * 0.06);
     lv.mist = ease(lv.mist, s.mist, dt * 0.15);
     lv.drops = ease(lv.drops, s.rain, dt * 0.5);

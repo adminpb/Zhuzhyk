@@ -11,6 +11,7 @@ from typing import Any, Callable, Protocol
 import anthropic
 from pydantic import ValidationError
 
+from .. import season
 from ..config import Settings
 from ..contract import AssistantReply, AvatarState, Emotion, fallback_reply, reply_json_schema
 from ..voice import WhoSpeaks
@@ -67,6 +68,7 @@ class ClaudeBrain:
             f"{now:%d.%m.%Y}, {now:%H:%M} ({self._s.timezone}). Місто дому: {city}."
             + (f" {weather}" if weather else "")
             + (f" {alarm}" if alarm else "")
+            + (f" {season.note(now.date())}" if season.festive(now.date()) else "")
             + (f" {who.note()}" if who else "")
             + (f" {situation}" if situation else "")
             + "]"

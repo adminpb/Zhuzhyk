@@ -5,6 +5,7 @@
 
 import * as THREE from '../../vendor/three.module.min.js';
 import { faceVertex, faceFragment, JELLY } from './faceShader.js';
+import { festive } from '../season.js';
 
 // velvet colours are given as they should look on screen (the shaders write them out as they are)
 const raw = (hex) => new THREE.Color().setStyle(hex, THREE.LinearSRGBColorSpace);
@@ -658,6 +659,40 @@ export class ShushykHead {
     })();
     this.tipGlowMat = new THREE.SpriteMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.3 });
     this.tipGlow = this.tips.map((t) => { const sp = new THREE.Sprite(this.tipGlowMat); sp.scale.setScalar(4.2); sp.renderOrder = 3.6; t.add(sp); return sp; });
+
+    // the winter holidays: a red Santa hat on his crown (the antennae poke through it), the tip flopping over
+    this.hat = null;
+    if (festive()) {
+      const hs = low ? 14 : 22;
+      const red = velvet({ body: raw('#D3242B'), shade: raw('#7E0E14'), rim: raw('#FF9A9A'), warm: 0.2, fuzz: 0.6 });
+      const fur = velvet({ body: raw('#FFFFFF'), shade: raw('#C3CAD6'), rim: raw('#FFFFFF'), warm: 0.15, fuzz: 2 });
+      const hat = new THREE.Group();
+      const prof = [];
+      for (let i = 0; i <= 12; i++) { const t = i / 12; prof.push(new THREE.Vector2(0.58 * (1 - t) ** 1.15 + 0.03, t * 0.95)); }
+      const cone = new THREE.LatheGeometry(prof, hs);
+      const P = cone.attributes.position;
+      for (let i = 0; i < P.count; i++) {        // the upper half flops over to one side and a little down
+        const y = P.getY(i), t = y / 0.95;
+        P.setX(i, P.getX(i) + t * t * 0.55);
+        P.setY(i, y - t * t * t * 0.25);
+      }
+      cone.computeVertexNormals();
+      hat.add(new THREE.Mesh(cone, red));
+      const brim = new THREE.Mesh(new THREE.TorusGeometry(0.6, 0.13, low ? 8 : 12, hs * 2), fur);
+      brim.rotation.x = Math.PI / 2;
+      hat.add(brim);
+      const pom = new THREE.Mesh(ball(), fur);
+      pom.scale.setScalar(0.16); pom.position.set(0.61, 0.72, 0);
+      hat.add(pom);
+      // on the crown, tilted back and a little to one side
+      const up = new THREE.Vector3(-0.18, 1, -0.32).normalize();
+      hat.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
+      hat.position.copy(up).multiplyScalar(0.7);
+      hat.scale.setScalar(1.12);
+      hat.traverse((m) => { m.renderOrder = 1; });
+      this.head.add(hat);
+      this.hat = hat;
+    }
     // the old tuft API now drives the antennae: flop = one antenna droops over his eyes,
     // style: -1 tangled into springs, 0 their usual selves, 1 neatly swept back; wind; "propeller" = wings
     this.tuftFlop = { x: 0, v: 0, target: 0 };
