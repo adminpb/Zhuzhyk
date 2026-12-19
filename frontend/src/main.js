@@ -180,6 +180,11 @@ const director = new Director({
   think: (text, ms = 3000) => { if (state === 'idle') subtitle(text, 'hint', ms); },
   mumble: (text) => { if (state === 'sleeping') subtitle(text, 'hint', 2800); },
   state: () => state,
+  wakeSelf: () => {   // gets up by himself (the holidays: back to decorating); the room ear goes back to normal
+    if (listenMode === 'wake') { listenMode = null; native.stopListening(); }
+    clearTimeout(wakeTimer);
+    if (state === 'sleeping') wakeUp(true);
+  },
   wakeHint: () => (handsFree() ? 'Добраніч… Поклич мене на ім\'я — і я прокинусь.' : 'Добраніч… Натисни OK, щоб розбудити.'),
 });
 

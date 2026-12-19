@@ -172,20 +172,24 @@ varying float vGrow;
 varying float vSeed;
 void main() {
   float a = 0.0, spark = 0.0;
+  vec3 col = vec3(0.0);
   for (int i = 0; i < 7; i++) {
     float fi = float(i);
     float len = vGrow * (0.8 + 0.2 * fract(sin(fi * 12.9898 + vSeed * 78.233) * 43758.5453));
     if (vUv.y > len) continue;
     float x0 = 0.14 + fi * 0.12 + 0.05 * vUv.y * sin(vUv.y * 8.0 + fi * 1.7 + vSeed * 6.0 + uTime * 0.7);
-    float line = smoothstep(0.045, 0.0, abs(vUv.x - x0)) * smoothstep(len, len - 0.04, vUv.y);
-    a = max(a, line);
+    float line = smoothstep(0.06, 0.0, abs(vUv.x - x0)) * smoothstep(len, len - 0.04, vUv.y);
+    // foil twists: dark and bright bands along each thread, so it reads on a bright day sky too
+    float twist = 0.5 + 0.5 * sin(vUv.y * (34.0 + fi * 5.0) + fi * 2.7 + vSeed * 9.0 + uTime * 1.1);
+    vec3 c = mix(vec3(0.48, 0.52, 0.6), vec3(1.0, 1.0, 1.0), twist);
+    if (line > a) { a = line; col = c; }
     spark += line * pow(0.5 + 0.5 * sin(vUv.y * 55.0 - uTime * 1.6 + fi * 2.3 + vSeed * 10.0), 14.0);
   }
-  vec3 col = vec3(0.8, 0.84, 0.9) * uLight * (0.7 + 0.3 * uNight) + vec3(1.0) * min(spark, 1.0) * (0.5 + 0.7 * uNight);
-  gl_FragColor = vec4(col * a, a * 0.92);
+  col = col * uLight + vec3(1.0) * min(spark, 1.0) * (0.6 + 0.6 * uNight);
+  gl_FragColor = vec4(col * a, a);
 }
 `;
-const TINSEL_MAX = 12;
+const TINSEL_MAX = 18;
 const TINSEL_KEY = 'shushyk.tinsel';
 const BULB_COLORS = [[1, 0.16, 0.12], [0.2, 0.85, 0.3], [0.28, 0.5, 1], [1, 0.78, 0.18], [1, 0.32, 0.78]];
 
@@ -511,7 +515,7 @@ export class WindowFrame {
     tg.setIndex(quadIndex(tn));
     this.tinselU = { uTime: this.bulbU.uTime, uLight: this.bulbU.uLight, uNight: this.bulbU.uNight };
     this.tinsel = new THREE.Mesh(tg, new THREE.ShaderMaterial({
-      vertexShader: tinselVertex, fragmentShader: tinselFragment, uniforms: this.tinselU, transparent: true, depthTest: false, depthWrite: false,
+      vertexShader: tinselVertex, fragmentShader: tinselFragment, uniforms: this.tinselU, transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
     }));
     this.tinsel.renderOrder = -6.8; this.tinsel.frustumCulled = false; this.tinsel.visible = false;
@@ -534,7 +538,7 @@ export class WindowFrame {
     for (let i = 0; i < 40; i++) {
       const x = -1 + post + 0.06 + Math.random() * (2 - 2 * post - 0.12);
       if (mx.some((m) => Math.abs(x - m) < 0.08)) continue;
-      if (this.strands.some((t) => Math.abs(x - t.x) < 0.1)) continue;
+      if (this.strands.some((t) => Math.abs(x - t.x) < 0.085)) continue;
       return x;
     }
     return null;
@@ -550,7 +554,7 @@ export class WindowFrame {
   layoutTinsel() {
     if (!this.wireY) return;
     const g = this.tinsel.geometry, P = g.attributes.position.array, U = g.attributes.aUv.array;
-    const G = g.attributes.aGrow.array, S = g.attributes.aSeed.array, w = 0.02;
+    const G = g.attributes.aGrow.array, S = g.attributes.aSeed.array, w = 0.026;
     this.strands.forEach((t, i) => {
       const top = this.wireY(t.x) - 0.004, bot = top - t.len;
       P.set([t.x - w, top, 0, t.x + w, top, 0, t.x - w, bot, 0, t.x + w, bot, 0], i * 12);

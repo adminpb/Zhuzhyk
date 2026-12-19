@@ -522,6 +522,15 @@ export const REPLY_AFTER = {
 };
 
 // ------------------------------------------------------------------ the holidays: pottering about the house
+// he hums carols while he works (subtitles only: a real voice would sing over the whole room)
+const CAROLS = [
+  '♪ Щедрик, щедрик, щедрівочка, прилетіла ластівочка… ♪', '♪ Jingle bells, jingle bells, jingle all the way… ♪',
+  '♪ Добрий вечір тобі, пане господарю… ♪', '♪ Нова радість стала… ♪', '♪ Дзінь-дзінь-дзілень, дзвіночки дзвенять… ♪',
+  '♪ Ой, сивая та і зозуленька… ♪', '♪ Ла-ла-ла… дзінь-дзінь… ♪',
+];
+const hum = (c, ms = 3400) => c.think(pick(CAROLS), ms);
+/** There is still decorating to do: tinsel left to hang this season. */
+export const chores = (c) => festive() && !c.fx.win.tinselFull();
 /** Flies up to the window and hangs one more strand of tinsel on the garland; it stays till the holidays end. */
 function* hangTinsel(c) {
   const win = c.fx.win;
@@ -529,9 +538,11 @@ function* hangTinsel(c) {
   if (cx === null) { yield* admireDecor(c); return; }
   const { st, face } = c;
   const x = clamp(cx * HALF_H * c.aspect(), -3.8, 3.8);
-  face.setEmotion('curious', 9);
-  c.think(pick(['Повішу ще дощику на віконце…', 'Тут дощику бракує.', 'Ще ниточку дощику, і буде як у казці.']), 2600);
-  yield st.to({ x, y: 1.05 }, 2.4, 'inOut');
+  face.setEmotion('happy', 9);
+  if (Math.random() < 0.6) hum(c);
+  else c.think(pick(['Повішу ще дощику на віконце…', 'Тут дощику бракує.', 'Ще ниточку дощику, і буде як у казці.']), 2600);
+  const x0 = st.x, y0 = st.y;
+  yield st.path((e) => ({ x: x0 + (x - x0) * e, y: y0 + (1.05 - y0) * e + Math.sin(e * Math.PI * 4) * 0.08 }), 2.6, 'inOut');   // bobbing to the tune
   st.look = { x: 0, y: 0.9 };
   face.gesture('small_wave');
   win.startTinsel(cx);
@@ -541,6 +552,7 @@ function* hangTinsel(c) {
   face.setEmotion('proud', 4);
   c.think(pick(['Гарно.', 'Ось так краще.', 'Красота.', 'Мені подобається.']), 1800);
   yield st.wait(2.0);
+  if (Math.random() < 0.5) hum(c, 3000);
   yield st.to({ x: 0, y: 0 }, 1.6, 'inOut');
 }
 
@@ -549,6 +561,7 @@ function* admireDecor(c) {
   const { st, face } = c;
   const x = clamp(-0.5 * HALF_H * c.aspect(), -3.8, 3.8);
   face.setEmotion('curious', 8);
+  hum(c, 2600);
   yield st.to({ x, y: 1.0 }, 2.2, 'inOut');
   st.look = { x: -0.4, y: 0.8 }; face.gesture('head_tilt');
   yield st.wait(1.6);
@@ -603,6 +616,7 @@ function weighted(list, recent) {
   for (const [f, w] of use) if ((r -= w) <= 0) return f;
   return use[0][0];
 }
+const NAP_S = 10 * 60;   // the holidays by day: how long he naps before getting back to decorating
 const isNight = () => { const h = new Date().getHours(); return h >= 23 || h < 7; };
 const SOMBER = new Set(['sad', 'concerned', 'scared']);
 
@@ -654,8 +668,15 @@ export class Director {
     if (!this.live) return;
     if (state === 'sleeping') {                     // he mumbles in his sleep now and then
       if ((this.sleepTalk -= dt) <= 0) { this.sleepTalk = rand(70, 160); this.c.mumble(pick(SLEEP_TALK)); }
+      // the holidays by day: a short nap, then he gets up by himself, the house is not decorated yet
+      this.napped = (this.napped || 0) + dt;
+      if (this.napped > NAP_S && chores(this.c) && !isNight() && this.c.wakeSelf) {
+        this.napped = 0; this.c.wakeSelf();
+        this.reset(); this.mood = 'bored'; this.next = 6;
+      }
       return;
     }
+    this.napped = 0;
     if (state !== 'idle') return;
     if (this.ambient) {           // the reply is over: finish the atmosphere with its little act
       const name = this.ambient; this.ambient = null;
@@ -675,7 +696,8 @@ export class Director {
     if (this.mood === 'calm' && this.idle > (night ? 50 : BORED_AFTER_S)) {
       this.mood = 'bored'; this.next = rand(10, 18); st.run(sigh(this.c)); return;
     }
-    if (this.mood === 'bored' && (this.mischief >= (night ? 1 : this.tiredAfter) || this.idle > SLEEP_AFTER_S * 0.7)) {
+    const busy = chores(this.c) && !night;   // decorating does not tire him: he naps only when it is done
+    if (this.mood === 'bored' && !busy && (this.mischief >= (night ? 1 : this.tiredAfter) || this.idle > SLEEP_AFTER_S * 0.7)) {
       this.mood = 'drowsy'; this.next = rand(18, 30); st.run(gettingSleepy(this.c, this.mischief > 0)); return;
     }
     if ((this.next -= dt) > 0) return;
@@ -688,11 +710,13 @@ export class Director {
     const calm = performance.now() < this.calmUntil;   // asked not to fool around: only small quirks
     const phase = this.mood === 'calm' || (calm && this.mood === 'bored') ? CALM
       : this.mood === 'bored' ? (gentle ? GENTLE : BORED) : DROWSY;
-    const act = weighted(phase, this.recent);
+    // with decorating to do, every other thing he does is hanging tinsel
+    const work = busy && this.mood === 'bored' && this.recent[0] !== hangTinsel && !calm;
+    const act = work ? hangTinsel : weighted(phase, this.recent);
     this.recent = [act, ...this.recent].slice(0, 5);
-    if (this.mood === 'bored') this.mischief++;
+    if (this.mood === 'bored' && !work) this.mischief++;
     if (this.mood === 'drowsy') this.drowsy++;
-    this.next = this.mood === 'calm' ? rand(45, 90) : this.mood === 'bored' ? rand(40, 80) : rand(20, 35);
+    this.next = this.mood === 'calm' ? rand(45, 90) : this.mood === 'bored' ? (busy ? rand(25, 45) : rand(40, 80)) : rand(20, 35);
     st.run(act(this.c));
   }
 
