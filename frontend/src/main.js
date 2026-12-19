@@ -368,6 +368,8 @@ native.on('stt.processing', () => {
 // his name wakes him: Жужик, and the ways Whisper mishears it from across the room
 // (Жужік, Жучик, Жужжик, Шушик, «ужику», «з ножику»)
 const CALLED = /(^|[^а-яіїєґ])(жу+[жчш]+[иіеєы]+к|в?ужик|ж?ножику|шу[шж]ик|жуджик)|zhuzh|zhuzhyk/i;
+// a bare «Дякую.» needs no answer, and Whisper makes it up out of silence: without his name it is not for him
+const THANKS = /^\s*(дякую|дякуємо|спасибі|спасибо|дяка)[\s.,!…]*$/i;
 native.on('stt.result', ({ text, utterance_id, speaker }) => {
   face.voice = 0; face.hearing = false;
   const mode = listenMode;
@@ -384,7 +386,7 @@ native.on('stt.result', ({ text, utterance_id, speaker }) => {
     director.activity();
   } else if (mode === 'wake') {   // awake, the room ear: only what is meant for him
     wakeFails = 0;
-    if (!CALLED.test(text) && performance.now() > talkUntil) { native.log('info', `heard talk, not for him: «${text.slice(0, 80)}»`); return; }
+    if (!CALLED.test(text) && (performance.now() > talkUntil || THANKS.test(text))) { native.log('info', `heard talk, not for him: «${text.slice(0, 80)}»`); return; }
   }
   if (text) sendText(text, utterance_id || null, (speaker && speaker.name) || null);
 });
