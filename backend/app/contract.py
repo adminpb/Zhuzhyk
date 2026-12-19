@@ -142,6 +142,8 @@ class AssistantReply(BaseModel):
     # Stage 6 (Smart Home) and Stage 5 (Memory) fill these; today they are always empty.
     actions: list[dict[str, Any]] = Field(default_factory=list)
     memory_updates: list[str] = Field(default_factory=list)
+    # Facts the whole home shares (the family, pets, the house), seen by everyone who talks to him.
+    home_memory: list[str] = Field(default_factory=list)
     # Name under which to remember the current speaker's voice ("" = nothing to remember).
     remember_voice: str = ""
     # With command=set_alarm: when ("HH:MM", 24-hour, home time) and the phrase Жужик wakes the person with.
@@ -203,11 +205,12 @@ def reply_json_schema() -> dict[str, Any]:
             "speaking_style": enum(SpeakingStyle),
             "remember_voice": {"type": "string"},
             "memory_updates": {"type": "array", "items": {"type": "string"}},
+            "home_memory": {"type": "array", "items": {"type": "string"}},
             "alarm_time": {"type": "string"},
             "alarm_message": {"type": "string"},
         },
         "required": ["text", "language", "emotion", "gesture", "effect", "command", "speaking_style", "remember_voice",
-                     "memory_updates", "alarm_time", "alarm_message"],
+                     "memory_updates", "home_memory", "alarm_time", "alarm_message"],
         "additionalProperties": False,
     }
 

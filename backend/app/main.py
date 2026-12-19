@@ -32,7 +32,7 @@ from .contract import (
 )
 from .security import require_token, token_ok
 from .sessions import Session, SessionStore
-from .memory import PeopleMemory
+from .memory import HOME, PeopleMemory
 from .voice import Utterance, Voice, VoiceUnavailable, WhoSpeaks
 from .tts import Speech, TtsUnavailable
 from .usage import Spend, note as spend_note
@@ -112,6 +112,9 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
         app.state.sessions = SessionStore(settings.history_turns, settings.session_ttl_seconds, settings.default_language)
         app.state.voice = Voice(settings.voice_url, owner)
         app.state.memory = PeopleMemory(settings.memory_path)
+        # what the whole home knows (the family, the dog, the house): one shared list, seen by everyone
+        app.state.home_memory = PeopleMemory(Path(settings.memory_path).with_name("home.json") if settings.memory_path
+                                             else None, max_facts=60)
         app.state.speech = Speech(settings)
         app.state.updates = updates or Updates(settings)   # newest GitHub release, asked lazily by the TV
         log.info("Shushyk %s", APP_VERSION)
@@ -277,6 +280,9 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
         await request_app.state.speech.refresh_account()
         note = spend_note(request_app.state.spend.claude_month(), request_app.state.speech.stats())
         situation = f"{situation} {note}".strip()
+        home_facts = request_app.state.home_memory.facts(HOME)
+        if home_facts:
+            situation = f"{situation} Спільна пам'ять дому (це знає вся родина): {'; '.join(home_facts)}.".strip()
         reply = await request_app.state.brain.reply(list(s.history), text, lang, who, situation)
         s.language = reply.language
         request_app.state.speech.note_style(reply.text, reply.speaking_style.value)   # the voice follows the tone
@@ -310,6 +316,9 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
                     memory.apply(person, learned)
             elif stranger and learned:
                 s.pending_facts = (s.pending_facts + learned)[-20:]
+            home = [f for f in reply.home_memory if f and f.strip()]
+            if home and (person or enrolled_now):   # only a voice of the family writes what the home knows
+                request_app.state.home_memory.apply(HOME, home)
             if person or enrolled_now:
                 memory.remember_exchange(person or enrolled_now, text, reply.text)
         except Exception:  # noqa: BLE001 - memory must never cost the reply

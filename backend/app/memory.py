@@ -52,6 +52,9 @@ def _reply(exchange: dict) -> str:
     return next((exchange[k] for k in _REPLY_KEYS if k in exchange), "")
 
 
+HOME = "дім"   # the key of the shared home memory (its own file: data/memory/home.json)
+
+
 class PeopleMemory:
     def __init__(self, path: str | Path | None, max_facts: int = 80) -> None:
         self.path = Path(path) if path else None

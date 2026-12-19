@@ -542,3 +542,31 @@ def test_persona_creator_and_owner():
     nobody = build_system_prompt("")
     assert "created by Вовчик" in nobody and "no single master" in nobody and "wishes are law" not in nobody
     assert "Only a recognized" not in nobody and "{" not in nobody
+
+
+class HomeBrain(VoiceBrain):
+    """Learns a home fact from «дім ...» and keeps the context note of every turn."""
+
+    def __init__(self):
+        super().__init__()
+        self.notes = []
+
+    async def reply(self, history, user_text, language, who=None, situation=""):
+        self.notes.append(situation)
+        r = await super().reply(history, user_text, language, who, situation)
+        r.home_memory = [user_text.split("дім ", 1)[1]] if user_text.startswith("дім ") else []
+        return r
+
+
+def test_home_memory_is_shared_by_everyone_but_written_only_by_the_family():
+    brain = HomeBrain()
+    app = create_app(Settings(shushyk_token=TOKEN, serve_frontend=False, owner_name="Вовчик"), brain=brain)
+    with TestClient(app) as c:
+        app.state.voice = FakeVoice(["Вовчик", "Анка"], {"u1": "Вовчик", "u2": "Анка", "u3": "?", "u4": "?"})
+        _say(c, "дім песик Сімба, лабрадор", "u1")                  # the family teaches the home
+        _say(c, "хто такий Сімба?", "u2")                            # another member hears it
+        assert "песик Сімба, лабрадор" in brain.notes[-1]
+        _say(c, "дім ключ під килимком", "u3")                       # a stranger cannot write to it
+        _say(c, "хто такий Сімба?", "u4")                            # but may hear what the home knows
+        assert "песик Сімба, лабрадор" in brain.notes[-1] and "килимком" not in brain.notes[-1]
+        assert app.state.memory.facts("Вовчик") == []                # it is the home's, not Вовчик's
