@@ -9,6 +9,20 @@ All notable changes to Zhuzhyk are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-19
+
+### Added / Додано
+
+- 🆕 Вікно «Доступна нова версія»: «Оновити», «Деталі» (що нового в цій версії) і «Пізніше». Керується пультом:
+  ←/→ між кнопками, OK, ↑/↓ гортають опис.
+  An update dialog with Update, Details (what is new) and Later, driven by the remote.
+
+### Changed / Змінено
+
+- 🔁 Оновлення перевіряються лише раз при запуску: ПК - коли стартує Docker (`UPDATE_INTERVAL_MIN=0`, можна
+  повернути періодичну перевірку), телевізор - коли відкривається застосунок. Раніше - щопівгодини та кожні 6 годин.
+  Updates are checked once at start (PC and TV), not every 30 minutes and 6 hours.
+
 ## [2.0.2] - 2026-12-19
 
 ### Fixed / Виправлено
@@ -100,7 +114,8 @@ All notable changes to Zhuzhyk are documented here. The format follows
 - 🏷️ Версія в кутку екрана (`v.1.0.0`), єдине джерело версії - файл `VERSION`.
   The version in the screen corner (`v.1.0.0`), one source of truth - the `VERSION` file.
 
-[Unreleased]: https://github.com/adminpb/Zhuzhyk/compare/v2.0.2...HEAD
+[Unreleased]: https://github.com/adminpb/Zhuzhyk/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/adminpb/Zhuzhyk/compare/v2.0.2...v2.1.0
 [2.0.2]: https://github.com/adminpb/Zhuzhyk/compare/v2.0.1...v2.0.2
 [2.0.1]: https://github.com/adminpb/Zhuzhyk/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/adminpb/Zhuzhyk/compare/v1.1.0...v2.0.0
