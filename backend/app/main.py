@@ -39,6 +39,7 @@ from .usage import Spend, note as spend_note
 from .ntp import RETRY_SECONDS as NTP_RETRY_SECONDS, Ntp
 from .weather import RETRY_SECONDS as WEATHER_RETRY_SECONDS, Weather
 from .updates import Updates
+from .ears import Ears
 from .version import APP_VERSION, APP_VERSION_CODE
 
 log = logging.getLogger("shushyk")
@@ -93,6 +94,7 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
         app.state.geo = app.state.weather.geo   # where home is: found by IP geolocation unless pinned in config
         app.state.alarm = Alarm(settings, clock=app.state.ntp.now_ms)
         app.state.sockets = set()      # open TV connections: server-initiated news (weather, alarm) goes to all
+        app.state.ears = Ears()        # the PC microphone program (ears/ears.py), when it is running
         app.state.brain = brain or ClaudeBrain(settings, spend=app.state.spend,
                                                weather=lambda: app.state.weather.context_line(),
                                                alarm=lambda: app.state.alarm.context_line(),
@@ -505,6 +507,9 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
         if snap:
             await send("weather.update", snap)   # the TV paints the sky right away, not in up to an hour
         await send("alarm.update", websocket.app.state.alarm.payload())   # set or not: the TV mirrors it
+        ears: Ears = websocket.app.state.ears
+        if ears.connected:   # a PC microphone listens instead of the TV's own (none is the page's default)
+            await send("mic.status", ears.status())
         websocket.app.state.sockets.add(websocket)
         busy = asyncio.Lock()
         try:
@@ -546,12 +551,44 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
                             log.exception("turn failed")
                             reply = fallback_reply(s.language)
                         await send("assistant.response", reply.model_dump(mode="json"), msg.id)
+                elif await ears.from_page(websocket, msg.type, msg.payload):
+                    pass
                 else:
                     await send("error", {"code": "unknown_type", "message": msg.type}, msg.id)
         except WebSocketDisconnect:
             pass
         finally:
             websocket.app.state.sockets.discard(websocket)
+            await ears.page_gone(websocket)
+
+    @app.websocket("/ws/ears")
+    async def ws_ears(websocket: WebSocket):
+        """The PC microphone program (ears/ears.py): one connection at a time, a new one replaces the old."""
+        if not token_ok(websocket.query_params.get("token"), settings):
+            await websocket.close(code=4401, reason="invalid token")
+            return
+        await websocket.accept()
+        ears: Ears = websocket.app.state.ears
+        old = await ears.attach(websocket)
+        if old is not None:
+            try:
+                await old.close(code=4000, reason="replaced")
+            except Exception:  # noqa: BLE001 - already gone
+                pass
+        await broadcast(websocket.app, "mic.status", ears.status())
+        try:
+            while True:
+                try:
+                    msg = Envelope.model_validate_json(await websocket.receive_text())
+                except ValidationError:
+                    continue
+                if msg.type == "mic.event":
+                    await ears.from_ears(msg.payload)
+        except WebSocketDisconnect:
+            pass
+        finally:
+            if await ears.detach(websocket):
+                await broadcast(websocket.app, "mic.status", ears.status())
 
     frontend = Path(settings.frontend_dir)
     if not frontend.is_absolute():

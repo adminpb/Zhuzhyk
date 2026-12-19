@@ -1,0 +1,481 @@
+"""SHUSHYK's ears on the PC: a USB microphone (ReSpeaker Mic Array) instead of the TV's own mic.
+
+Keeps one WebSocket to the backend (/ws/ears). When a TV page wants to listen, the backend sends ears.listen;
+this program records one phrase from the microphone (the same energy VAD and modes as the TV app's
+VoiceRecorder.kt: push / follow / wake), posts it to /api/stt (Whisper + voice prints, exactly as the TV does)
+and reports the same stt.* events, which the backend relays to the page.
+
+The microphone runs all the time, so a phrase never loses its first syllable: half a second before the start
+is always at hand. Without a microphone this program stays disconnected and the TV listens with its own mic.
+
+Run:   ears\\.venv\\Scripts\\python ears\\ears.py      (settings: EARS_* variables, see the README)
+"""
+
+from __future__ import annotations
+
+import asyncio
+import io
+import json
+import logging
+import logging.handlers
+import os
+import sys
+import time
+import wave
+from collections import deque
+from pathlib import Path
+from urllib.parse import quote
+
+import httpx
+import numpy as np
+import sounddevice as sd
+import websockets
+
+ROOT = Path(__file__).resolve().parent.parent
+
+SR = 16000
+FRAME = 320                    # 20 ms at 16 kHz
+PREROLL_FRAMES = 25            # 500 ms kept before the speech start
+NOISE_FRAMES = 75              # the noise floor comes from the last 1.5 s before a recording
+START_FRAMES = 3               # 60 ms above the threshold = speech
+WAKE_START_FRAMES = 6          # asleep: 120 ms, a knock or a click does not wake him
+END_SILENCE_FRAMES = 50        # 1 s of quiet = the end of a phrase
+WAKE_END_SILENCE_FRAMES = 35   # asleep: 700 ms
+MIN_VOICED_FRAMES = 10         # < 200 ms of voice = a click: keep waiting
+WAKE_MIN_VOICED_FRAMES = 20    # asleep: at least 400 ms of voice
+FOLLOW_MS = 6000               # the answer window after a question
+NO_SPEECH_MS = 7000
+MAX_SPEECH_MS = 15000
+
+log = logging.getLogger("ears")
+
+
+def env_file() -> dict[str, str]:
+    """The project's .env (the same token as the TV): KEY=value lines, nothing clever."""
+    out: dict[str, str] = {}
+    try:
+        for line in (ROOT / ".env").read_text(encoding="utf-8").splitlines():
+            k, sep, v = line.strip().partition("=")
+            if sep and k and not k.startswith("#"):
+                out[k.strip()] = v.strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return out
+
+
+ENV = env_file()
+
+
+def setting(name: str, default: str = "") -> str:
+    return os.environ.get(name) or ENV.get(name) or default
+
+
+BACKEND = setting("EARS_BACKEND_URL", "http://127.0.0.1:8000").rstrip("/")
+TOKEN = setting("SHUSHYK_TOKEN") or setting("ZHUZHYK_TOKEN")
+DEVICE = setting("EARS_DEVICE", "ReSpeaker")            # part of the input device's name
+MIN_TALK_RMS = float(setting("EARS_MIN_TALK_RMS", "140"))     # awake: a quieter voice still counts
+MIN_SPEECH_RMS = float(setting("EARS_MIN_WAKE_RMS", "220"))   # asleep: only clear speech wakes him
+
+
+# ---------------------------------------------------------------- microphone
+class Resampler:
+    """Any input rate → 16 kHz, linear, with the phase carried across blocks (the ReSpeaker itself records at
+    16 kHz; Windows may hand it over at 44.1/48 kHz, so there is nothing above 8 kHz to alias)."""
+
+    def __init__(self, rate: int) -> None:
+        self.step = rate / SR
+        self.pos = 0.0
+        self.prev = np.zeros(1, dtype=np.float32)
+
+    def __call__(self, x: np.ndarray) -> np.ndarray:
+        if self.step == 1.0:
+            return x
+        buf = np.concatenate([self.prev, x])
+        idx = np.arange(self.pos, len(buf) - 1, self.step)
+        out = np.interp(idx, np.arange(len(buf)), buf).astype(np.float32)
+        self.pos = (idx[-1] + self.step - (len(buf) - 1)) if len(idx) else self.pos - len(x)
+        self.prev = buf[-1:]
+        return out
+
+
+class Mic:
+    """The microphone, always on: 20 ms frames of 16 kHz int16 go to an asyncio queue."""
+
+    def __init__(self, loop: asyncio.AbstractEventLoop) -> None:
+        self.loop = loop
+        self.frames: asyncio.Queue[np.ndarray] = asyncio.Queue(maxsize=500)
+        self.failed = asyncio.Event()
+        self.stream: sd.InputStream | None = None
+        self._pending = np.zeros(0, dtype=np.float32)
+        self._resample: Resampler | None = None
+        self.name = ""
+
+    def find(self) -> tuple[int, int] | None:
+        """(device index, sample rate) of the first input whose name contains DEVICE; 16 kHz when it can."""
+        sd._terminate(); sd._initialize()   # see devices plugged in since the start
+        apis = sd.query_hostapis()
+        for i, d in enumerate(sd.query_devices()):
+            if d["max_input_channels"] < 1 or DEVICE.lower() not in d["name"].lower():
+                continue
+            # MME converts any rate for us; the others only take the device's own
+            for rate in (SR, int(d["default_samplerate"])):
+                try:
+                    sd.check_input_settings(device=i, channels=1, samplerate=rate, dtype="float32")
+                except Exception:  # noqa: BLE001
+                    continue
+                self.name = f"{d['name']} ({apis[d['hostapi']]['name']}, {rate} Hz)"
+                return i, rate
+        return None
+
+    def open(self) -> bool:
+        found = self.find()
+        if not found:
+            return False
+        dev, rate = found
+        self._resample = Resampler(rate)
+        self.failed.clear()
+        self.stream = sd.InputStream(device=dev, channels=1, samplerate=rate, dtype="float32",
+                                     blocksize=int(rate * 0.02), callback=self._callback)
+        self.stream.start()
+        log.info("microphone: %s", self.name)
+        return True
+
+    def _callback(self, data, frames, t, status) -> None:   # the audio thread
+        if status.input_overflow:
+            log.debug("input overflow")
+        self.loop.call_soon_threadsafe(self._feed, data[:, 0].copy())
+
+    def _feed(self, block: np.ndarray) -> None:
+        self._pending = np.concatenate([self._pending, self._resample(block)])
+        while len(self._pending) >= FRAME:
+            f = (np.clip(self._pending[:FRAME], -1, 1) * 32767).astype(np.int16)
+            self._pending = self._pending[FRAME:]
+            if self.frames.full():
+                self.frames.get_nowait()   # nobody reads (busy uploading): drop the oldest
+            self.frames.put_nowait(f)
+
+    def watch(self) -> None:
+        """A stream that stopped (the USB cable pulled out) marks the mic failed."""
+        if self.stream is not None and not self.stream.active:
+            self.failed.set()
+
+    def close(self) -> None:
+        if self.stream is not None:
+            try:
+                self.stream.abort(); self.stream.close()
+            except Exception:  # noqa: BLE001
+                pass
+            self.stream = None
+
+
+def rms(f: np.ndarray) -> float:
+    return float(np.sqrt(np.mean(f.astype(np.float64) ** 2)))
+
+
+def level(r: float) -> float:
+    """RMS → 0..1 on a dB scale, as the TV app reports it (quiet room ≈ 0, speech ≈ 0.4-0.8)."""
+    return float(min(1.0, max(0.0, (20 * np.log10(max(r, 1.0)) - 40) / 35)))
+
+
+def wav(pcm: np.ndarray) -> bytes:
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR)
+        w.writeframes(pcm.astype("<i2").tobytes())
+    return buf.getvalue()
+
+
+# ---------------------------------------------------------------- one phrase
+class Recording:
+    """VoiceRecorder.kt's record() + upload(), on the always-open microphone."""
+
+    def __init__(self, ears: "Ears", mode: str, lang: str) -> None:
+        self.ears, self.mode, self.lang = ears, mode, lang
+        self.stop_requested = False
+        self.cancelled = False
+        self.clock_reset = False
+
+    async def run(self) -> None:
+        try:
+            pcm = await self.record()
+            if pcm is None or self.cancelled:
+                return
+            await self.emit("stt.processing")
+            await self.upload(pcm)
+        except Exception as e:  # noqa: BLE001
+            if not self.cancelled:
+                log.exception("recording failed")
+                await self.error(-2, str(e) or "recorder failed")
+        finally:
+            if not self.cancelled:
+                await self.emit("stt.end", {"mode": self.mode})
+
+    async def emit(self, type_: str, payload: dict | None = None) -> None:
+        await self.ears.send_event(type_, payload or {})
+
+    async def error(self, code: int, message: str) -> None:
+        if not self.cancelled:
+            log.info("error %s %s", code, message)
+            await self.emit("stt.error", {"code": code, "message": message})
+
+    async def record(self) -> np.ndarray | None:
+        ears = self.ears
+        noise = float(np.percentile(ears.recent_rms, 20)) if ears.recent_rms else MIN_TALK_RMS / 3
+        if ears.ambient > 0:
+            noise = min(noise, ears.ambient * 2)   # someone may already be talking: never take that as noise
+        pre = deque(ears.preroll, maxlen=PREROLL_FRAMES)
+        speech: list[np.ndarray] = []
+        loud = quiet = voiced = frames = 0
+        started = False
+        t0 = time.monotonic()
+        t_speech = 0.0
+        await self.emit("stt.ready", {"mode": self.mode})
+        log.info("listening %s (noise rms=%.0f)", self.mode, noise)
+        while not self.cancelled:
+            if self.clock_reset:
+                self.clock_reset, t0 = False, time.monotonic()
+            # room: awake, always listening for his name; starts as strictly as wake, ends like a conversation
+            wake = self.mode in ("wake", "room")
+            try:
+                f = await asyncio.wait_for(ears.next_frame(), timeout=1.5)
+            except asyncio.TimeoutError:
+                await self.error(3, "microphone stalled")
+                return None
+            r = rms(f)
+            frames += 1
+            if not wake and frames % 4 == 0:
+                await self.emit("stt.level", {"rms": level(r)})
+            threshold = max(noise * 2.5, MIN_SPEECH_RMS) if wake else max(noise * 3.0, MIN_TALK_RMS)
+            if not started:
+                if r > threshold:
+                    loud += 1
+                else:
+                    loud = 0
+                    noise = noise * 0.98 + r * 0.02   # follow slow background changes
+                pre.append(f)
+                if loud >= (WAKE_START_FRAMES if wake else START_FRAMES):
+                    ears.ambient = noise
+                    started, t_speech, voiced = True, time.monotonic(), loud
+                    speech.extend(pre)
+                    await self.emit("stt.begin")
+                    log.info("speech begins after %d ms (rms=%.0f thr=%.0f)", (t_speech - t0) * 1000, r, threshold)
+                elif self.stop_requested:
+                    log.info("stopped before speech")
+                    return None
+                elif not wake and (time.monotonic() - t0) * 1000 > (FOLLOW_MS if self.mode == "follow" else NO_SPEECH_MS):
+                    ears.ambient = noise
+                    await self.error(6, "no speech heard")
+                    return None
+                continue
+            speech.append(f)
+            # the end of a phrase is softer than its start (Ukrainian endings fade): a lower bar to stay in speech
+            if r > threshold * 0.6:
+                if r > threshold * 0.8:
+                    voiced += 1
+                quiet = 0
+            else:
+                quiet += 1
+            spoke = (time.monotonic() - t_speech) * 1000
+            if quiet >= (WAKE_END_SILENCE_FRAMES if self.mode == "wake" else END_SILENCE_FRAMES) or self.stop_requested \
+                    or spoke > MAX_SPEECH_MS:
+                if voiced < (WAKE_MIN_VOICED_FRAMES if wake else MIN_VOICED_FRAMES) and not self.stop_requested:
+                    started, voiced, loud, quiet = False, 0, 0, 0   # a click or a cough: keep waiting
+                    speech.clear()
+                    continue
+                log.info("speech ends: %d ms, voiced %d ms", spoke, voiced * 20)
+                break
+        if self.cancelled or not speech:
+            return None
+        return np.concatenate(speech)
+
+    async def upload(self, pcm: np.ndarray) -> None:
+        t = time.monotonic()
+        try:
+            r = await self.ears.http.post(f"{BACKEND}/api/stt?lang={quote(self.lang)}", content=wav(pcm),
+                                          headers={"Authorization": f"Bearer {TOKEN}", "Content-Type": "audio/wav"})
+        except httpx.HTTPError as e:
+            return await self.error(-503, f"pc stt unreachable: {e}")
+        log.info("upload %d KB -> HTTP %d in %d ms", len(pcm) * 2 // 1024, r.status_code, (time.monotonic() - t) * 1000)
+        if r.status_code == 401:
+            return await self.error(-401, "unauthorized")
+        if r.status_code != 200:
+            return await self.error(-503 if r.status_code >= 500 or r.status_code == 404 else -500,
+                                    f"pc stt HTTP {r.status_code}")
+        data = r.json()
+        text = str(data.get("text") or "").strip()
+        sp = data.get("speaker") or {}
+        log.info("recognized %d chars, speaker=%s score=%s", len(text), sp.get("name") or "-", sp.get("score"))
+        if not text:
+            return await self.error(7, "nothing recognized")
+        await self.emit("stt.result", {"text": text, "utterance_id": data.get("utterance_id") or None,
+                                       "speaker": {"name": sp.get("name") or None, "score": sp.get("score") or 0.0}})
+
+
+# ---------------------------------------------------------------- the connection
+class Ears:
+    def __init__(self, mic: Mic, http: httpx.AsyncClient) -> None:
+        self.mic, self.http = mic, http
+        self.ws = None
+        self.rec: Recording | None = None
+        self.task: asyncio.Task | None = None
+        self.preroll: deque[np.ndarray] = deque(maxlen=PREROLL_FRAMES)
+        self.recent_rms: deque[float] = deque(maxlen=NOISE_FRAMES)
+        self.ambient = 0.0
+        self._reader: asyncio.Queue[np.ndarray] | None = None
+
+    async def pump(self) -> None:
+        """Every frame: into the pre-roll and the noise history, and to a running recording."""
+        while True:
+            f = await self.mic.frames.get()
+            if self._reader is not None:
+                self._reader.put_nowait(f)
+            else:
+                self.preroll.append(f)
+                self.recent_rms.append(rms(f))
+
+    async def next_frame(self) -> np.ndarray:
+        return await self._reader.get()
+
+    async def send_event(self, type_: str, payload: dict) -> None:
+        if self.ws is not None:
+            try:
+                await self.ws.send(json.dumps({"v": 1, "type": "mic.event",
+                                               "payload": {"type": type_, "payload": payload}}, ensure_ascii=False))
+            except websockets.ConnectionClosed:
+                pass
+
+    def command(self, type_: str, payload: dict) -> None:
+        rec = self.rec
+        if type_ == "ears.listen":
+            mode = payload.get("mode") if payload.get("mode") in ("push", "follow", "wake", "room") else "push"
+            if rec is not None:
+                if not rec.cancelled and mode != rec.mode and rec.mode != "push":
+                    # already open hands-free: the same recording, the new mode's rules (button, answer window)
+                    log.info("listening %s -> %s", rec.mode, mode)
+                    rec.mode, rec.stop_requested, rec.clock_reset = mode, False, True
+                    asyncio.ensure_future(rec.emit("stt.ready", {"mode": mode}))
+                else:
+                    log.info("already recording (%s), request ignored", rec.mode)
+                return
+            self.start(Recording(self, mode, str(payload.get("lang") or "uk")))
+        elif rec is None:
+            return
+        elif type_ == "ears.stop":
+            rec.stop_requested = True
+        elif type_ == "ears.cancel":
+            rec.cancelled = rec.stop_requested = True
+        elif type_ == "ears.handsfree_off" and rec.mode != "push":
+            log.info("hands-free listening closed: SHUSHYK speaks")
+            rec.cancelled = rec.stop_requested = True
+            asyncio.ensure_future(self.send_event("stt.end", {"mode": rec.mode, "closed": True}))
+
+    def start(self, rec: Recording) -> None:
+        self.rec = rec
+        self._reader = asyncio.Queue()
+
+        async def go():
+            try:
+                await rec.run()
+            finally:
+                if self.rec is rec:
+                    self.rec, self._reader = None, None
+
+        self.task = asyncio.create_task(go())
+
+    def cancel_all(self) -> None:
+        if self.rec is not None:
+            self.rec.cancelled = self.rec.stop_requested = True
+
+
+async def session(mic: Mic) -> None:
+    """One life of the connection: the mic is open; returns when the mic or the server goes away."""
+    url = BACKEND.replace("http", "ws", 1) + f"/ws/ears?token={quote(TOKEN)}"
+    async with httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=4.0)) as http:
+        ears = Ears(mic, http)
+        pump = asyncio.create_task(ears.pump())
+        try:
+            async with websockets.connect(url, ping_interval=20, ping_timeout=20, max_size=2**20) as ws:
+                ears.ws = ws
+                log.info("connected to %s", BACKEND)
+                failed = asyncio.create_task(mic.failed.wait())
+                while True:
+                    recv = asyncio.create_task(ws.recv())
+                    done, _ = await asyncio.wait({recv, failed}, timeout=2, return_when=asyncio.FIRST_COMPLETED)
+                    mic.watch()
+                    if failed in done or mic.failed.is_set():
+                        recv.cancel()
+                        log.warning("microphone lost")
+                        return
+                    if recv not in done:
+                        recv.cancel()
+                        continue
+                    try:
+                        msg = json.loads(recv.result())
+                    except (ValueError, TypeError):
+                        continue
+                    ears.command(str(msg.get("type") or ""), msg.get("payload") or {})
+        finally:
+            ears.cancel_all()
+            pump.cancel()
+
+
+async def main() -> None:
+    if not TOKEN:
+        log.error("no SHUSHYK_TOKEN: set it in %s or the environment", ROOT / ".env")
+        sys.exit(2)
+    loop = asyncio.get_running_loop()
+    waiting_for_mic = False
+    while True:
+        mic = Mic(loop)
+        try:
+            if not mic.open():
+                if not waiting_for_mic:
+                    log.warning("no input device with %r in its name: waiting for it", DEVICE)
+                    waiting_for_mic = True
+                await asyncio.sleep(5)
+                continue
+            waiting_for_mic = False
+            await session(mic)
+        except websockets.InvalidStatus as e:
+            log.warning("server refused the connection: %s", e)
+            await asyncio.sleep(10)
+        except websockets.ConnectionClosed as e:
+            if e.rcvd and e.rcvd.code == 4000:
+                log.error("another ears program took over: this one stops")
+                return
+            if e.rcvd and e.rcvd.code == 4401:
+                log.error("the server rejected the token")
+                await asyncio.sleep(30)
+            else:
+                log.info("connection closed (%s): reconnecting", e)
+                await asyncio.sleep(2)
+        except (OSError, asyncio.TimeoutError) as e:
+            log.info("server unreachable (%s): retrying", e)
+            await asyncio.sleep(5)
+        except sd.PortAudioError as e:
+            log.warning("microphone error: %s", e)
+            await asyncio.sleep(5)
+        finally:
+            mic.close()
+
+
+def setup_logging() -> None:
+    fmt = logging.Formatter("%(asctime)s %(levelname)s %(message)s")
+    handlers: list[logging.Handler] = [logging.handlers.RotatingFileHandler(
+        Path(__file__).resolve().parent / "ears.log", maxBytes=1_000_000, backupCount=2, encoding="utf-8")]
+    if sys.stderr is not None:   # pythonw.exe (autostart) has no console
+        handlers.append(logging.StreamHandler())
+    for h in handlers:
+        h.setFormatter(fmt)
+        logging.getLogger().addHandler(h)
+    logging.getLogger().setLevel(logging.INFO)
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("websockets").setLevel(logging.WARNING)
+
+
+if __name__ == "__main__":
+    setup_logging()
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        pass

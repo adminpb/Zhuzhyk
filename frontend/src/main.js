@@ -73,7 +73,7 @@ const UK = {
   thinking: 'Хм, думаю…',
 };
 // Names are names: «Жужик», «Вовчик» always with a capital letter, whatever the recognizer or the model wrote.
-const NAME_RE = /(^|[^\p{L}'’])(жуж(?:ик|ика|ику|иком|ичок|ичка|ичку|ичком)|shushyk|zhuzhik|вовч(?:ик|ика|ику|иком|иче|ичок|ичка|ичку))(?=$|[^\p{L}])/giu;
+const NAME_RE = /(^|[^\p{L}'’])(жуж(?:ик|ика|ику|иком|ичок|ичка|ичку|ичком)|zhuzhyk|shushyk|zhuzhik|вовч(?:ик|ика|ику|иком|иче|ичок|ичка|ичку))(?=$|[^\p{L}])/giu;
 const names = (t) => t.replace(NAME_RE, (m, pre, w) => pre + w[0].toUpperCase() + w.slice(1).toLowerCase());
 
 let subTimer = 0;
@@ -118,7 +118,13 @@ let alarm = null;            // the alarm clock (alarm.js), made once the wall c
 // question), 'wake' (asleep: the PC mic waits for any voice). follow/wake need the PC speech recognizer.
 let listenMode = null;
 let wakeTimer = 0, wakeFails = 0;
-const handsFree = () => cfg.micMode === 'pc_stt' && native.canListenHandsFree() && !cfg.demo;
+const handsFree = () => (cfg.micMode === 'pc_stt' || native.hasPcMic()) && native.canListenHandsFree() && !cfg.demo;
+// With the PC microphone he listens all the time, awake too, and answers when called by name: «Жужику, …».
+// Right after he spoke the name is not needed for a while: a conversation goes on without it.
+const TALK_WINDOW_MS = 30000;
+let talkUntil = 0;           // until when a phrase without his name is still meant for him
+let earRestUntil = 0;        // the room ear failed: wait before opening it again
+const roomEar = () => native.hasPcMic() && handsFree();
 
 function setState(s) {
   if (s !== state) stateAt = performance.now();
@@ -200,7 +206,7 @@ const timeSync = createTimeSync(() => client, (level, msg) => native.log(level, 
 
 function startListening() {
   touch(true);
-  if (cfg.micMode === 'off' || !native.canListen()) { subtitle(UK.noMic, 'hint', 4000); return; }
+  if ((cfg.micMode === 'off' && !native.hasPcMic()) || !native.canListen()) { subtitle(UK.noMic, 'hint', 4000); return; }
   clearTimeout(speakFallback); speakingId = null;   // a late TTS start must not flip him to "speaking"
   native.stopSpeaking();
   lips.stop();
@@ -211,6 +217,13 @@ function startListening() {
   listenMode = 'push';
   native.listen(lang);   // takes over a hands-free mic that is already open
 }
+
+/** Awake and idle with the PC mic: keep listening for his name (a phrase without it is dropped quietly). */
+setInterval(() => {
+  if (state !== 'idle' || listenMode || paused || !greeted || !roomEar() || performance.now() < earRestUntil) return;
+  listenMode = 'wake';
+  native.listen(lang, 'room');   // the PC mic's room mode: a phrase may pause for a second, as in conversation
+}, 1000);
 
 /** SHUSHYK asked something: keep the mic open a few seconds so the answer needs no button. */
 function startFollow() {
@@ -274,6 +287,7 @@ function finishSpeaking() {
   hideSubtitle(2500);
   // a friend keeps looking at you for a moment after speaking (and waits for the answer if he asked)
   if (!stage.busy) { stage.look = { x: 0, y: 0.03 }; setTimeout(() => { if (!stage.busy) stage.look = null; }, 3000); }
+  talkUntil = performance.now() + TALK_WINDOW_MS;   // answer him without saying his name again
   if (command) { const cmd = command; command = null; obey(cmd); return; }
   if (!asked && world.offerMorning()) return;   // after the greeting: the morning weather word, once a day
   setTimeout(startFollow, 350);   // a short pause: the TV speaker's echo must not open the window
@@ -282,7 +296,7 @@ function finishSpeaking() {
 /** Commands are carried out, not just promised (Вовчик's wishes are law). */
 function obey(cmd) {
   native.log('info', `command ${cmd}`);
-  if (cmd === 'sleep') director.sleepNow();
+  if (cmd === 'sleep') { talkUntil = 0; director.sleepNow(); }
   else if (cmd === 'volume_up' || cmd === 'volume_down') { native.adjustVolume(cmd === 'volume_up' ? 1 : -1); face.gesture('nod'); }
   else if (cmd === 'speak_slower' || cmd === 'speak_faster') { native.changeSpeechRate(cmd === 'speak_slower' ? -0.1 : 0.1); face.gesture('nod'); }
   else if (cmd === 'calm' || cmd === 'play') { director.setCalm(cmd === 'calm'); face.gesture('nod'); }
@@ -327,7 +341,7 @@ native.on('stt.processing', () => {
 });
 // asleep he wakes up only when called by name: the family may go on talking in the room
 // his name wakes him: Жужик (also misheard as Жужік/Жучик)
-const CALLED = /жу+[жч][иіеєы]+к|zhuzh/i;
+const CALLED = /жу+[жч][иіеєы]+к|zhuzh|shushyk/i;
 native.on('stt.result', ({ text, utterance_id, speaker }) => {
   face.voice = 0;
   const mode = listenMode;
@@ -337,6 +351,9 @@ native.on('stt.result', ({ text, utterance_id, speaker }) => {
     if (!CALLED.test(text)) { native.log('info', 'asleep: heard talk, not his name'); scheduleWake(500); return; }
     wakeUp();
     director.activity();
+  } else if (mode === 'wake') {   // awake, the room ear: only what is meant for him
+    wakeFails = 0;
+    if (!CALLED.test(text) && performance.now() > talkUntil) { native.log('info', 'heard talk, not for him'); return; }
   }
   if (text) sendText(text, utterance_id || null, (speaker && speaker.name) || null);
 });
@@ -347,6 +364,7 @@ native.on('stt.error', ({ code, message }) => {
   listenMode = null;
   if (mode === 'wake') {
     if (state === 'sleeping') scheduleWake(code === 7 ? 500 : Math.min(60000, 3000 * 2 ** wakeFails++));
+    else if (code !== 7) earRestUntil = performance.now() + Math.min(60000, 3000 * 2 ** wakeFails++);
     return;
   }
   if (state !== 'listening') return;
@@ -363,7 +381,7 @@ native.on('stt.end', (p) => {
   face.voice = 0;
   const mode = listenMode;
   if (p && p.unsupported) { listenMode = null; return; }   // no hands-free mic (Google recognizer)
-  if (p && p.closed) { if (state === 'sleeping') scheduleWake(2000); return; }   // closed because he spoke
+  if (p && p.closed) { if (listenMode !== 'push') listenMode = null; if (state === 'sleeping') scheduleWake(2000); return; }   // closed because he spoke
   listenMode = null;
   if (mode === 'wake' && state === 'sleeping') scheduleWake(Math.min(60000, 3000 * 2 ** wakeFails++));
   if (state === 'listening') { setState('idle'); hideSubtitle(1200); }
@@ -372,7 +390,7 @@ native.on('stt.end', (p) => {
 native.on('lifecycle', ({ state: s }) => {
   const wasPaused = paused;
   paused = s === 'pause';
-  if (paused) { listenMode = null; clearTimeout(wakeTimer); return; }
+  if (paused) { if (listenMode) native.cancelPcListening(); listenMode = null; clearTimeout(wakeTimer); return; }
   if (wasPaused) { last = performance.now(); requestAnimationFrame(frame); }   // one loop only
   client.wake?.();                     // reconnect right away after the TV wakes up
   if (state === 'sleeping') scheduleWake(1500);
@@ -442,6 +460,16 @@ function makeClient() {
   c.on('weather.update', (w) => world.onWeather(w));
   c.on('alarm.update', (a) => alarm.onUpdate(a));
   c.on('time.pong', (p) => timeSync.pong(p));
+  // the PC microphone (ears/ears.py): while it runs it listens instead of the TV's own mic
+  c.on('mic.status', ({ pc }) => {
+    if (!!pc === native.hasPcMic()) return;
+    const was = listenMode;
+    if (was) { native.stopListening(); listenMode = null; }   // close the mic that is open now
+    native.setPcMic(pc ? { send: (type, payload) => c.send(type, payload || {}) } : null);
+    native.log('info', `PC microphone ${pc ? 'on' : 'off'}`);
+    if (was === 'wake' && state === 'sleeping') scheduleWake(500);
+  });
+  c.on('mic.event', ({ type, payload }) => native.inject(type, payload));
   c.on('error', (p) => {
     native.log('warn', `server error ${p.code}`);
     if (state === 'thinking') { setState('idle'); face.setEmotion('confused', 3); hideSubtitle(3000); }

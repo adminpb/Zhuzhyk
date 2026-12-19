@@ -17,6 +17,15 @@ window.zhuzhykNative = window.shushykNative;   // TV apps installed before the r
 const N = window.ShushykNative || window.ZhuzhykNative;   // ZhuzhykNative: TV apps installed before the rename to Shushyk
 export const isNative = !!N;
 
+// ---------- the PC microphone (ears/ears.py): when it runs, it listens instead of the TV's own mic.
+// The server relays its stt.* events as mic.event; inject() puts them on this same bus.
+let pcMic = null;   // { send(type, payload) } while the PC mic is connected
+export function setPcMic(sender) { pcMic = sender || null; }
+export function hasPcMic() { return !!pcMic; }
+export function inject(type, payload) { emit(type, payload); }
+/** Drop a PC-mic recording without sending it (the TV went to standby). */
+export function cancelPcListening() { if (pcMic) pcMic.send('mic.cancel'); }
+
 export function on(type, fn) {
   if (!listeners.has(type)) listeners.set(type, []);
   listeners.get(type).push(fn);
@@ -59,6 +68,7 @@ export function log(level, msg) {
 // ---------- speech out
 let webUtter = null;
 export function speak(text, lang, id) {
+  if (pcMic) pcMic.send('mic.handsfree_off');   // he must not hear himself (no echo cancelling)
   if (N) { N.speak(text, lang || 'uk', id); return; }
   if (!('speechSynthesis' in window)) { emit('tts.error', { id, code: 'unsupported' }); return; }
   speechSynthesis.cancel();
@@ -82,16 +92,17 @@ export function stopSpeaking() {
 // ---------- speech in
 let rec = null;
 export function canListen() {
-  return !!N || !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+  return !!pcMic || !!N || !!(window.SpeechRecognition || window.webkitSpeechRecognition);
 }
 
 /** The TV app can keep the PC mic open without a button press (answer window, wake by voice). */
 export function canListenHandsFree() {
-  return !!(N && typeof N.listenMode === 'function');
+  return !!pcMic || !!(N && typeof N.listenMode === 'function');
 }
 
 /** mode: 'push' (button), 'follow' (answer window after a question), 'wake' (asleep, waits for a voice). */
 export function listen(lang, mode = 'push') {
+  if (pcMic) { pcMic.send('mic.listen', { lang: lang || 'uk', mode }); return; }
   if (N) {
     if (mode === 'push') N.listen(lang || 'uk');
     else if (canListenHandsFree()) N.listenMode(lang || 'uk', mode);
@@ -115,6 +126,7 @@ export function listen(lang, mode = 'push') {
 }
 
 export function stopListening() {
+  if (pcMic) { pcMic.send('mic.stop'); return; }
   if (N) N.stopListening();
   else if (rec) rec.stop();
 }
