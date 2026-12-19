@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-log = logging.getLogger("shushyk.config")
+log = logging.getLogger("zhuzhyk.config")
 
 DEFAULT_TIMEZONE = "Europe/Kyiv"
 # Languages the whole chain handles (speech recognition, Claude, the ElevenLabs voice, the TV's own voice).
@@ -17,9 +17,9 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_prefix="", extra="ignore")
 
     # Shared secret the TV and the test page send. Required: the server refuses to start without it.
-    shushyk_token: str = Field(
+    zhuzhyk_token: str = Field(
         min_length=16,
-        validation_alias=AliasChoices("shushyk_token", "SHUSHYK_TOKEN", "ZHUZHYK_TOKEN"),
+        validation_alias=AliasChoices("zhuzhyk_token", "ZHUZHYK_TOKEN", "SHUSHYK_TOKEN"),
     )
 
     # Claude. The key is read by the Anthropic SDK from ANTHROPIC_API_KEY (or an `ant auth login` profile).
@@ -77,17 +77,17 @@ class Settings(BaseSettings):
     # A voice that scores at least this against a known print, below the match threshold, is "probably them":
     # it counts as them right after a recognized turn, and can confirm who it is by name.
     voice_plausible: float = 0.35
-    # What SHUSHYK remembers about each person (JSON file; "" = only in memory, e.g. tests).
+    # What ZHUZHYK remembers about each person (JSON file; "" = only in memory, e.g. tests).
     memory_path: str = ""
     voice_continuity_seconds: float = 150.0
     # Continuity and spoken confirmations add to a print only from this score up (keeps other voices out of it).
     voice_learn_min: float = 0.40
     # An unfamiliar voice being got to know: forgotten after this long without hearing it.
     pending_ttl_seconds: float = 180.0
-    # After this long apart SHUSHYK is reminded how the last talk with the person ended.
+    # After this long apart ZHUZHYK is reminded how the last talk with the person ended.
     recall_after_seconds: float = 1800.0
 
-    # SHUSHYK's own voice: ElevenLabs on the PC, streamed to the TV with letter timings for the lips.
+    # ZHUZHYK's own voice: ElevenLabs on the PC, streamed to the TV with letter timings for the lips.
     # No key = the TV keeps its built-in Google voice. The key lives only in .env (ELEVENLABS_API_KEY).
     elevenlabs_api_key: str = ""
     tts_voice_id: str = ""                 # empty = the voice chosen at casting (tts_voice_file)
@@ -115,7 +115,7 @@ class Settings(BaseSettings):
 
     # Updates: the newest release on GitHub (owner/repo). The TV app asks GET /api/update and installs a newer APK;
     # AUTO_UPDATE=false switches that off (the PC's updater service reads the same variables).
-    update_repo: str = "adminpb/shushyk"
+    update_repo: str = "adminpb/zhuzhyk"
     auto_update: bool = True
     update_check_minutes: int = 30
 

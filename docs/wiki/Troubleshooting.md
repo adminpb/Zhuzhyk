@@ -5,7 +5,7 @@
 1. Confirm both devices are on the same LAN.
 2. Check the PC firewall rule for TCP port `8000`.
 3. Open `http://<PC-LAN-IP>:8000/health` from the TV/browser.
-4. Confirm the TV settings contain the correct host and `SHUSHYK_TOKEN`.
+4. Confirm the TV settings contain the correct host and `ZHUZHYK_TOKEN`.
 
 ## ElevenLabs returns 503
 

@@ -1,4 +1,4 @@
-"""SHUSHYK's ears on the PC: a USB microphone (ReSpeaker Mic Array) instead of the TV's own mic.
+"""ZHUZHYK's ears on the PC: a USB microphone (ReSpeaker Mic Array) instead of the TV's own mic.
 
 Keeps one WebSocket to the backend (/ws/ears). When a TV page wants to listen, the backend sends ears.listen;
 this program records one phrase from the microphone (the same energy VAD and modes as the TV app's
@@ -71,7 +71,7 @@ def setting(name: str, default: str = "") -> str:
 
 
 BACKEND = setting("EARS_BACKEND_URL", "http://127.0.0.1:8000").rstrip("/")
-TOKEN = setting("SHUSHYK_TOKEN") or setting("ZHUZHYK_TOKEN")
+TOKEN = setting("ZHUZHYK_TOKEN") or setting("SHUSHYK_TOKEN")
 DEVICE = setting("EARS_DEVICE", "ReSpeaker")            # part of the input device's name
 MIN_TALK_RMS = float(setting("EARS_MIN_TALK_RMS", "140"))     # awake: a quieter voice still counts
 MIN_SPEECH_RMS = float(setting("EARS_MIN_WAKE_RMS", "220"))   # asleep: only clear speech wakes him
@@ -365,7 +365,7 @@ class Ears:
         elif type_ == "ears.cancel":
             rec.cancelled = rec.stop_requested = True
         elif type_ == "ears.handsfree_off" and rec.mode != "push":
-            log.info("hands-free listening closed: SHUSHYK speaks")
+            log.info("hands-free listening closed: ZHUZHYK speaks")
             rec.cancelled = rec.stop_requested = True
             asyncio.ensure_future(self.send_event("stt.end", {"mode": rec.mode, "closed": True}))
 
@@ -421,7 +421,7 @@ async def session(mic: Mic) -> None:
 
 async def main() -> None:
     if not TOKEN:
-        log.error("no SHUSHYK_TOKEN: set it in %s or the environment", ROOT / ".env")
+        log.error("no ZHUZHYK_TOKEN: set it in %s or the environment", ROOT / ".env")
         sys.exit(2)
     loop = asyncio.get_running_loop()
     waiting_for_mic = False

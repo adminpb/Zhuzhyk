@@ -1,4 +1,4 @@
-package com.shushyk.tv
+package com.zhuzhyk.tv
 
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -16,7 +16,7 @@ class UpdateReceiver : BroadcastReceiver() {
         try {
             context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (e: Exception) {
-            Log.w("SHUSHYK-UPDATE", "could not restart after the update: ${e.message}")
+            Log.w("ZHUZHYK-UPDATE", "could not restart after the update: ${e.message}")
         }
     }
 }

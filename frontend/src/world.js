@@ -15,8 +15,8 @@ import { createAirSway } from './ui/airsway.js';
 const WET = new Set(['drizzle', 'rain', 'sleet', 'storm']);
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const rand = (a, b) => a + Math.random() * (b - a);
-const MORNING_KEY = 'shushyk.morning';
-const NIGHT_KEY = 'shushyk.nightNap';
+const MORNING_KEY = 'zhuzhyk.morning';
+const NIGHT_KEY = 'zhuzhyk.nightNap';
 
 // a thought bubble when the weather outside really changes (no voice: no cost, no interruption)
 const CHANGE = {

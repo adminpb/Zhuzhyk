@@ -1,11 +1,11 @@
-# 🐝 Жужик / Shushyk
+# 🐝 Жужик / Zhuzhyk
 
 <p align="center">
-  <img src="assets/shushyk-logo.png" alt="Shushyk" width="300">
+  <img src="assets/zhuzhyk-logo.png" alt="Zhuzhyk" width="300">
 </p>
 
 **Жужик — персональний багатомовний AI-компаньйон для Android TV.**
-**Shushyk is a personalized, multilingual AI companion for Android TV.**
+**Zhuzhyk is a personalized, multilingual AI companion for Android TV.**
 
 ## Що вміє Жужик / What it does
 

@@ -1,4 +1,4 @@
-"""SHUSHYK's voice: ElevenLabs text-to-speech, streamed to the TV as it is generated.
+"""ZHUZHYK's voice: ElevenLabs text-to-speech, streamed to the TV as it is generated.
 
 The TV asks POST /api/speak {text, lang, speed} and reads a framed binary stream:
     1 byte type + 4 bytes big-endian length + payload
@@ -25,7 +25,7 @@ import httpx
 
 from .config import Settings
 
-log = logging.getLogger("shushyk.tts")
+log = logging.getLogger("zhuzhyk.tts")
 
 API = "https://api.elevenlabs.io/v1"
 CACHE_MAX_CHARS = 220      # only short phrases repeat (greetings, pranks, sleep talk): long answers are not cached

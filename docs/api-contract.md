@@ -1,13 +1,13 @@
-# Жужик / Shushyk API Contract — v1
+# Жужик / Zhuzhyk API Contract — v1
 
 Версія контракту: **1** (поле `v` у кожному WebSocket-повідомленні та REST-відповідях).
 Джерело правди для перелічень: `backend/app/contract.py`.
 
 ## Авторизація
 
-- Спільний секрет `SHUSHYK_TOKEN` з `.env` на ПК. Для сумісності старий `SHUSHYK_TOKEN` також приймається.
-- REST: заголовок `Authorization: Bearer <SHUSHYK_TOKEN>`. Без нього або з невірним — `401`.
-- WebSocket: `?token=<SHUSHYK_TOKEN>` у URL (браузер не вміє ставити заголовки на WS). Невірний токен — сервер закриває з'єднання з кодом **4401**.
+- Спільний секрет `ZHUZHYK_TOKEN` з `.env` на ПК. Для сумісності старий `ZHUZHYK_TOKEN` також приймається.
+- REST: заголовок `Authorization: Bearer <ZHUZHYK_TOKEN>`. Без нього або з невірним — `401`.
+- WebSocket: `?token=<ZHUZHYK_TOKEN>` у URL (браузер не вміє ставити заголовки на WS). Невірний токен — сервер закриває з'єднання з кодом **4401**.
 - Ключ Claude (`ANTHROPIC_API_KEY`) є тільки на сервері; TV і сторінка його ніколи не бачать.
 
 ## REST
@@ -83,7 +83,7 @@
 
 Сторінка `frontend/` працює і в браузері, і у WebView APK. У WebView доступний нативний міст.
 
-### JS → Kotlin: `window.ShushykNative`
+### JS → Kotlin: `window.ZhuzhykNative`
 
 | Метод | Опис |
 |---|---|
@@ -96,7 +96,7 @@
 | `openSettings()` | відкрити нативний екран налаштувань |
 | `log(level, message)` | записати в logcat |
 
-### Kotlin → JS: `window.shushykNative(type, payload)`
+### Kotlin → JS: `window.zhuzhykNative(type, payload)`
 
 | type | payload |
 |---|---|

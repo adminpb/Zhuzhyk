@@ -1,4 +1,4 @@
-package com.shushyk.tv
+package com.zhuzhyk.tv
 
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -156,7 +156,7 @@ class UpdateChecker(
         }
         ready?.let { if (it.versionCode == code && it.file.isFile) { announce(it); return } }
         dir.mkdirs()
-        val file = File(dir, "shushyk-$version.apk")
+        val file = File(dir, "zhuzhyk-$version.apk")
         if (!(file.isFile && sha256(file) == sha)) {
             Log.i(TAG, "downloading update $version")
             download(url, file, sha)
@@ -233,7 +233,7 @@ class UpdateChecker(
     /** Old downloads (this version or older, half-finished ones) are deleted at start. */
     private fun cleanup() {
         dir.listFiles()?.forEach { f ->
-            val v = Regex("""shushyk-(\d+)\.(\d+)\.(\d+)\.apk""").matchEntire(f.name)?.destructured
+            val v = Regex("""zhuzhyk-(\d+)\.(\d+)\.(\d+)\.apk""").matchEntire(f.name)?.destructured
                 ?.let { (a, b, c) -> a.toInt() * 10000 + b.toInt() * 100 + c.toInt() } ?: 0
             if (v <= BuildConfig.VERSION_CODE) f.delete()
         }
@@ -278,13 +278,13 @@ class UpdateChecker(
     private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
 
     companion object {
-        private const val TAG = "SHUSHYK-UPDATE"
+        private const val TAG = "ZHUZHYK-UPDATE"
         private const val APK_MIME = "application/vnd.android.package-archive"
         private const val FIRST_CHECK_MS = 60_000L
         private const val EVERY_MS = 6 * 60 * 60_000L
         private const val FALLBACK_INSTALL_MS = 20 * 60_000L
         private const val MAX_APK_BYTES = 200L * 1024 * 1024
-        private const val MARK_PREFS = "shushyk_update"
+        private const val MARK_PREFS = "zhuzhyk_update"
         private const val MARK_KEY = "installing_at"
         private val SHA_RE = Regex("^[0-9a-f]{64}$")
         private val VERSION_RE = Regex("""^\d+\.\d+\.\d+$""")

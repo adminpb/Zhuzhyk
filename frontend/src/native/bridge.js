@@ -1,4 +1,4 @@
-// One interface for the page whether it runs inside the TV app (window.ShushykNative, Kotlin)
+// One interface for the page whether it runs inside the TV app (window.ZhuzhykNative, Kotlin)
 // or in a desktop browser preview (Web Speech API fallbacks).
 
 const listeners = new Map();
@@ -7,14 +7,14 @@ function emit(type, payload) {
   for (const fn of listeners.get('*') || []) fn(type, payload || {});
 }
 
-// Kotlin calls window.shushykNative(type, payloadObject)
-window.shushykNative = (type, payload) => {
+// Kotlin calls window.zhuzhykNative(type, payloadObject)
+window.zhuzhykNative = (type, payload) => {
   if (typeof payload === 'string') { try { payload = JSON.parse(payload); } catch { payload = {}; } }
   emit(type, payload);
 };
-window.zhuzhykNative = window.shushykNative;   // TV apps installed before the rename to Shushyk
+window.shushykNative = window.zhuzhykNative;   // TV apps from the time it was called Shushyk (com.shushyk.tv)
 
-const N = window.ShushykNative || window.ZhuzhykNative;   // ZhuzhykNative: TV apps installed before the rename to Shushyk
+const N = window.ZhuzhykNative || window.ShushykNative;   // ShushykNative: TV apps from the time it was called Shushyk
 export const isNative = !!N;
 
 // ---------- the PC microphone (ears/ears.py): when it runs, it listens instead of the TV's own mic.
@@ -39,13 +39,13 @@ export function getConfig() {
   }
   // browser preview: same origin as the server, token from ?token= (remembered)
   const q = new URLSearchParams(location.search);
-  if (q.get('token')) localStorage.setItem('shushyk.token', q.get('token'));
+  if (q.get('token')) localStorage.setItem('zhuzhyk.token', q.get('token'));
   const wsProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const origin = location.protocol.startsWith('http') ? location.host : '127.0.0.1:8000';
   return {
     httpUrl: `${location.protocol.startsWith('http') ? location.protocol : 'http:'}//${origin}`,
     wsUrl: `${wsProto}//${origin}/ws`,
-    token: localStorage.getItem('shushyk.token') || localStorage.getItem('zhuzhyk.token') || '',   // zhuzhyk.*: the name before Shushyk
+    token: localStorage.getItem('zhuzhyk.token') || localStorage.getItem('shushyk.token') || '',   // shushyk.*: the name it had for a while
     language: q.get('lang') || 'uk',
     quality: q.get('quality') || 'auto',
     subtitles: q.get('subtitles') !== '0',
@@ -62,7 +62,7 @@ export function deviceInfo() {
 
 export function log(level, msg) {
   if (N) N.log(level, String(msg));
-  else console[level === 'error' ? 'error' : 'log']('[SHUSHYK]', msg);
+  else console[level === 'error' ? 'error' : 'log']('[ZHUZHYK]', msg);
 }
 
 // ---------- speech out
@@ -131,7 +131,7 @@ export function stopListening() {
   else if (rec) rec.stop();
 }
 
-/** Commands SHUSHYK carries out himself (asked by voice). */
+/** Commands ZHUZHYK carries out himself (asked by voice). */
 export function adjustVolume(direction) { if (N && N.adjustVolume) N.adjustVolume(direction > 0 ? 1 : -1); }
 export function changeSpeechRate(delta) { if (N && N.changeSpeechRate) N.changeSpeechRate(delta); }
 /** The TV's media volume, absolute (0..max, the TV's own scale: 100 on this one), with the system volume bar. */

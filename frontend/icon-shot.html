@@ -2,19 +2,19 @@
 <html lang="uk"><head><meta charset="utf-8"><title>icon shot</title>
 <!-- Temporary studio for the app icon and TV banner: ?mode=icon (square) or ?mode=banner (16:9). Not shipped. -->
 <style>
-@font-face { font-family: "ShushykBrand"; src: url("fonts/pacifico-brand.woff2") format("woff2"); font-display: block; }
+@font-face { font-family: "ZhuzhykBrand"; src: url("fonts/pacifico-brand.woff2") format("woff2"); font-display: block; }
 html,body{margin:0;height:100%;overflow:hidden}
 body{background:
   radial-gradient(ellipse 60% 55% at var(--gx,50%) 46%, rgba(255,214,120,.85) 0%, rgba(255,170,60,.35) 35%, rgba(0,0,0,0) 70%),
   radial-gradient(ellipse 120% 100% at 50% 100%, #0f3b2e 0%, #0b2340 55%, #08142a 100%);}
 #snow,#c,#lights{position:absolute;inset:0;width:100vw;height:100vh;display:block}
-#name{position:absolute;font-family:ShushykBrand;color:#ffd54a;text-shadow:0 0 18px rgba(255,190,60,.7),0 4px 0 #7a3b00,0 6px 14px rgba(0,0,0,.6);
+#name{position:absolute;font-family:ZhuzhykBrand;color:#ffd54a;text-shadow:0 0 18px rgba(255,190,60,.7),0 4px 0 #7a3b00,0 6px 14px rgba(0,0,0,.6);
   white-space:nowrap;display:none}
 </style></head>
 <body><canvas id="snow"></canvas><canvas id="lights"></canvas><canvas id="c"></canvas><div id="name">Жужик</div>
 <script type="module">
 import * as THREE from './vendor/three.module.min.js';
-import { ShushykHead } from './src/avatar/head.js';
+import { ZhuzhykHead } from './src/avatar/head.js';
 import { FaceController } from './src/animation/controller.js';
 const mode = new URLSearchParams(location.search).get('mode') || 'icon';
 const W = innerWidth, H = innerHeight;
@@ -56,7 +56,7 @@ g.drawImage(li, 0, 0);
 const bgTex = new THREE.CanvasTexture(sn); bgTex.colorSpace = THREE.SRGBColorSpace; scene.background = bgTex;
 sn.style.display = li.style.display = 'none';
 const cam = new THREE.PerspectiveCamera(30, W / H, 0.1, 100);
-const head = new ShushykHead({ name: 'high', pixelRatio: 2, segments: 72, particles: 0, antialias: true });
+const head = new ZhuzhykHead({ name: 'high', pixelRatio: 2, segments: 72, particles: 0, antialias: true });
 head.addTo(scene);
 const face = new FaceController();
 const st = { x: 0, y: 0, z: 0, scale: 1, spin: 0, bank: 0, vx: 0, vy: 0, stretchX: 0, stretchY: 0 };
@@ -67,7 +67,7 @@ if (mode === 'banner') {
   cam.position.set(0, 0.9, 5.0); cam.lookAt(0, 0.75, 0);
 }
 window.P = { head, face, st, cam, night: 0 };
-document.fonts.load(`40px ShushykBrand`);
+document.fonts.load(`40px ZhuzhykBrand`);
 let last = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);

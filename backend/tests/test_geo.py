@@ -28,7 +28,7 @@ def _auto_location(monkeypatch):
 
 
 def _settings(tmp_path=None, **kw):
-    return Settings(_env_file=None, shushyk_token=TOKEN, serve_frontend=False,
+    return Settings(_env_file=None, zhuzhyk_token=TOKEN, serve_frontend=False,
                     weather_file=str(tmp_path / "state.json") if tmp_path else "", **kw)
 
 

@@ -1,4 +1,4 @@
-package com.shushyk.tv
+package com.zhuzhyk.tv
 
 import android.content.Context
 import android.os.Bundle
@@ -91,7 +91,7 @@ class TtsController(context: Context, private val emit: (String, JSONObject) -> 
             val v = voiceFor.getOrPut(locale.language) { bestVoice(locale.language) }
             v?.let { if (tts.voice?.name != it.name) tts.voice = it }
         }
-        // a touch higher and livelier than the stock voice: SHUSHYK is small and cheerful
+        // a touch higher and livelier than the stock voice: ZHUZHYK is small and cheerful
         tts.setPitch(PITCH)
         tts.setSpeechRate(RATE * rate())
         val params = Bundle()
@@ -119,7 +119,7 @@ class TtsController(context: Context, private val emit: (String, JSONObject) -> 
     }
 
     private companion object {
-        const val TAG = "SHUSHYK-TTS"
+        const val TAG = "ZHUZHYK-TTS"
         const val PITCH = 1.15f
         const val RATE = 1.0f
     }
