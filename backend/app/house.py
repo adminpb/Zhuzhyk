@@ -49,7 +49,8 @@ TOOLS = [
                        "media_player.volume_set, scene.turn_on…). data: the service fields, e.g. "
                        "{\"brightness_pct\": 40}, {\"temperature\": 22}, {\"color_name\": \"warmwhite\"}. "
                        "confirmed: true only when the person explicitly said yes to opening a lock, garage door "
-                       "or gate, or disarming the alarm.",
+                       "or gate, or disarming the alarm. A robot vacuum with rooms in the «Дім» list cleans chosen "
+                       "rooms with service clean_rooms, data {\"rooms\": [\"Кухня\", ...], \"repeat\": 1-3 passes}.",
         "input_schema": {"type": "object", "properties": {
             "entity_id": {"type": "string"},
             "service": {"type": "string"},
@@ -64,6 +65,9 @@ class House:
         self.url = settings.ha_url.rstrip("/")
         self.token = settings.ha_token
         self.exclude = [p.strip() for p in settings.ha_exclude.split(",") if p.strip()]
+        self.aliases = {k.strip().lower(): v.strip() for k, _, v in
+                        (a.partition("=") for a in settings.ha_room_aliases.split(",")) if k.strip() and v.strip()}
+        self.rooms: dict[str, dict[str, int]] = {}   # vacuum entity_id -> room name -> segment id (Roborock map)
         self.client = client or httpx.AsyncClient(timeout=10.0)
         self.devices: dict[str, dict[str, Any]] = {}   # entity_id -> {name, area, domain, device_class}
         self.read_at = 0.0
@@ -103,7 +107,13 @@ class House:
             area = e.get("area_id") or device_area.get(e.get("device_id"))
             found[eid] = {"name": attrs.get("friendly_name") or eid, "area": area_name.get(area, ""),
                           "domain": eid.split(".", 1)[0], "device_class": attrs.get("device_class", "")}
-        self.devices, self.read_at, self.error = found, time.monotonic(), ""
+        rooms = {}
+        for eid in (e for e in found if e.startswith("vacuum.")):
+            try:
+                rooms[eid] = await self._vacuum_rooms(eid)
+            except Exception as e:  # noqa: BLE001 - not a Roborock or no map yet: no room cleaning for it
+                log.info("no rooms for %s: %s", eid, str(e)[:120])
+        self.devices, self.rooms, self.read_at, self.error = found, {k: v for k, v in rooms.items() if v}, time.monotonic(), ""
         log.info("home assistant: Жужик sees %d entities", len(found))
 
     async def _ws(self, *commands: str) -> list[Any]:
@@ -125,6 +135,14 @@ class House:
                 out.append(msg["result"])
             return out
 
+    async def _vacuum_rooms(self, eid: str) -> dict[str, int]:
+        """Rooms of a Roborock map (roborock.get_maps): name -> segment id."""
+        r = await self.client.post(f"{self.url}/api/services/roborock/get_maps?return_response",
+                                   headers=self._headers(), json={"entity_id": eid})
+        r.raise_for_status()
+        maps = r.json().get("service_response", {}).get(eid, {}).get("maps", [])
+        return {name: int(seg) for m in maps for seg, name in (m.get("rooms") or {}).items() if name}
+
     async def _get(self, path: str) -> Any:
         r = await self.client.get(self.url + path, headers=self._headers())
         r.raise_for_status()
@@ -138,8 +156,14 @@ class House:
         for eid, d in sorted(self.devices.items()):
             by_area.setdefault(d["area"] or "без кімнати", []).append(f"{d['name']} ({eid})")
         rooms = "; ".join(f"{a}: {', '.join(v)}" for a, v in by_area.items())
+        vac = ""
+        for eid, rs in self.rooms.items():
+            other = {n: [a for a, t in self.aliases.items() if t.lower() == n.lower()] for n in rs}
+            names = ", ".join(n + (f" (також «{'», «'.join(o)}»)" if o else "") for n, o in other.items())
+            vac += (f" Кімнати пилососа {self.devices[eid]['name']} ({eid}): {names}; прибрати кімнати: home_control "
+                    f"service clean_rooms, data {{\"rooms\": [...], \"repeat\": 1-3}}.")
         return (f"Дім (Home Assistant): ось пристрої, якими ти можеш керувати через home_control і стан яких бачиш "
-                f"через home_status. {rooms}.")
+                f"через home_status. {rooms}.{vac}")
 
     # ---------------------------------------------------------------- the tools
     async def run(self, name: str, args: dict[str, Any]) -> str:
@@ -153,6 +177,29 @@ class House:
             return f"Home Assistant refused: HTTP {e.response.status_code} {e.response.text[:200]}"
         except Exception as e:  # noqa: BLE001 - the model hears what went wrong and tells the person
             return f"Home Assistant unavailable: {e}"
+
+    async def _clean_rooms(self, eid: str, data: dict[str, Any]) -> str:
+        known = self.rooms.get(eid)
+        if not known:
+            return f"{eid} has no rooms on its map"
+        by_name = {n.lower(): n for n in known} | {a: t for a, t in self.aliases.items() if t in known}
+        wanted = data.get("rooms") or []
+        if isinstance(wanted, str):
+            wanted = [wanted]
+        names = [by_name.get(str(w).strip().lower()) for w in wanted]
+        if not names or None in names:
+            return f"unknown room in {wanted}; the rooms are: {', '.join(known)}"
+        try:
+            repeat = min(3, max(1, int(data.get("repeat") or 1)))
+        except (TypeError, ValueError):
+            repeat = 1
+        segments = list(dict.fromkeys(known[n] for n in names))
+        r = await self.client.post(f"{self.url}/api/services/vacuum/send_command", headers=self._headers(),
+                                   json={"entity_id": eid, "command": "app_segment_clean",
+                                         "params": [{"segments": segments, "repeat": repeat}]})
+        r.raise_for_status()
+        log.info("home: %s cleans %s x%d", eid, names, repeat)
+        return json.dumps({"done": True, "cleaning": names, "repeat": repeat}, ensure_ascii=False)
 
     async def _status(self, ids: list[str]) -> str:
         wanted = [i for i in ids if i in self.devices] or list(self.devices)
@@ -176,6 +223,8 @@ class House:
             return f"bad service name {service!r}"
         if domain in READ_ONLY:
             return f"{eid} can only be read"
+        if service == "clean_rooms":
+            return await self._clean_rooms(eid, dict(a.get("data") or {}))
         risky = (service in RISKY_SERVICES and (domain != "cover" or self.devices[eid]["device_class"] in RISKY_COVERS)) \
             or (domain in RISKY_DOMAINS and service not in {"lock", "alarm_arm_away", "alarm_arm_home", "alarm_arm_night"})
         if risky and not a.get("confirmed"):

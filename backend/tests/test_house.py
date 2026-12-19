@@ -17,7 +17,11 @@ STATES = [
     {"entity_id": "cover.garage", "state": "closed", "attributes": {"friendly_name": "Гараж", "device_class": "garage"}},
     {"entity_id": "cover.blinds", "state": "closed", "attributes": {"friendly_name": "Штори", "device_class": "blind"}},
     {"entity_id": "lock.front", "state": "locked", "attributes": {"friendly_name": "Замок"}},
+    {"entity_id": "vacuum.s8", "state": "docked", "attributes": {"friendly_name": "Пилосос S8"}},
 ]
+MAPS = {"service_response": {"vacuum.s8": {"maps": [
+    {"flag": 0, "name": "", "rooms": {"16": "Коридор", "17": "Кухня", "19": "Вітальня"}},
+    {"flag": 1, "name": "Балкон", "rooms": {}}]}}}
 
 
 def _house(calls: list) -> House:
@@ -25,11 +29,14 @@ def _house(calls: list) -> House:
         assert req.headers["authorization"] == "Bearer tok"
         if req.url.path == "/api/states":
             return httpx.Response(200, json=STATES)
+        if req.url.path == "/api/services/roborock/get_maps":
+            return httpx.Response(200, json=MAPS)
         calls.append((req.url.path, json.loads(req.content)))
         eid = json.loads(req.content)["entity_id"]
         return httpx.Response(200, json=[{"entity_id": eid, "state": "on"}])
 
-    h = House(Settings(shushyk_token=TOKEN, ha_url="http://ha:8123/", ha_token="tok"),
+    h = House(Settings(shushyk_token=TOKEN, ha_url="http://ha:8123/", ha_token="tok",
+                       ha_room_aliases="Приймальня=Вітальня, зала=Нема"),
               client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
 
     async def ws(*commands):
@@ -56,10 +63,28 @@ def test_excluded_entities_are_invisible_and_untouchable():
     h = _house(calls)
     h.exclude = ["cover.*", "lock.front"]
     asyncio.run(h.refresh(force=True))
-    assert set(h.devices) == {"light.kitchen", "sensor.bedroom_t"}
+    assert set(h.devices) == {"light.kitchen", "sensor.bedroom_t", "vacuum.s8"}
     assert "not in the house" in asyncio.run(h.run("home_control", {"entity_id": "cover.garage", "service": "open_cover",
                                                                      "confirmed": True}))
     assert calls == []
+
+
+def test_vacuum_cleans_rooms_by_name_with_repeats():
+    calls: list = []
+    h = _house(calls)
+    asyncio.run(h.refresh(force=True))
+    assert h.rooms == {"vacuum.s8": {"Коридор": 16, "Кухня": 17, "Вітальня": 19}}
+    assert "Вітальня (також «приймальня»)" in h.catalog() and "clean_rooms" in h.catalog()
+    run = lambda **d: json.loads(asyncio.run(h.run("home_control", {"entity_id": "vacuum.s8", "service": "clean_rooms",
+                                                                    "data": d})))
+    assert run(rooms=["приймальня", "кухня"], repeat=2) == {"done": True, "cleaning": ["Вітальня", "Кухня"], "repeat": 2}
+    assert calls[-1] == ("/api/services/vacuum/send_command", {"entity_id": "vacuum.s8", "command": "app_segment_clean",
+                                                               "params": [{"segments": [19, 17], "repeat": 2}]})
+    assert run(rooms="Коридор", repeat=9)["repeat"] == 3                     # at most three passes
+    n = len(calls)
+    out = asyncio.run(h.run("home_control", {"entity_id": "vacuum.s8", "service": "clean_rooms",
+                                             "data": {"rooms": ["Гараж"]}}))
+    assert "unknown room" in out and "Кухня" in out and len(calls) == n
 
 
 def test_status_keeps_only_useful_attributes():
