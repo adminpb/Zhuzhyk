@@ -87,9 +87,9 @@ class Settings(BaseSettings):
     tts_model: str = "eleven_v4_turbo"     # most emotive real-time model, speaks Ukrainian
     tts_fallback_model: str = "eleven_flash_v2_5"
     tts_sample_rate: int = 24000
-    tts_stability: float = 0.35            # lower = livelier, more acted
+    tts_stability: float = 0.5             # lower = livelier, more acted (a reply's speaking_style overrides: tts.STYLE_VOICE)
     tts_similarity: float = 0.8
-    tts_style: float = 0.35
+    tts_style: float = 0.25
     tts_cache_dir: str = ""                # short fixed phrases (greetings, pranks) are generated once
     tts_timeout_seconds: float = 8.0
     tts_pitch: float = 1.0                # the TV raises the voice by this much (tempo and lips unchanged)

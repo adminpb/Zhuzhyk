@@ -268,6 +268,7 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
             situation = f"{situation} {note}".strip()
         reply = await request_app.state.brain.reply(list(s.history), text, lang, who, situation)
         s.language = reply.language
+        request_app.state.speech.note_style(reply.text, reply.speaking_style.value)   # the voice follows the tone
         speaker = person or ((f"можливо {who.maybe}" if who.maybe else "незнайомий голос") if who and who.has_voice
                              else "голос не перевірено")
         store.append_turn(s, f"[{clock(request_app)}, {speaker}] {text}",

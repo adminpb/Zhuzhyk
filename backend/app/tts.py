@@ -40,8 +40,23 @@ _MARKUP = re.compile(r"[*_#`~|<>{}]")
 AUDIO_TAGS = {
     "laughs", "laughing", "chuckles", "giggles", "sighs", "whispers", "excited", "happy", "sad", "curious",
     "surprised", "gasps", "mischievously", "playfully", "softly", "sleepy", "yawns", "thoughtful", "shouting",
-    "crying", "nervous", "proudly", "cheerfully",
+    "crying", "nervous", "proudly", "cheerfully", "thoughtfully", "warmly", "calmly", "tired", "quietly",
 }
+# How the voice sounds for each speaking_style: (stability, style). Steadier and plainer for everyday talk,
+# livelier only where the moment is (a cartoon-bright voice in every reply sounds unnatural).
+STYLE_VOICE = {
+    "calm": (0.6, 0.15),
+    "serious": (0.65, 0.1),
+    "friendly": (0.5, 0.25),
+    "playful": (0.4, 0.4),
+    "excited": (0.32, 0.5),
+}
+STYLES_KEPT = 30
+
+
+def _gist(text: str) -> str:
+    """What identifies a reply on its way back from the TV (which may respell a word or two)."""
+    return "".join(ch for ch in spoken(text).lower() if ch.isalpha())[:60]
 _TAG = re.compile(r"\[([^\]\[]{0,40})\]")
 
 
@@ -75,6 +90,7 @@ class Speech:
         self.usage = self._load_usage()
         self.account: dict = {}           # ElevenLabs subscription: tier, character_count, character_limit, reset
         self.account_at = 0.0
+        self.styles: dict[str, str] = {}  # gist of a recent reply -> its speaking_style (the TV sends only the text)
         if self.cache:
             try:
                 self.cache.mkdir(parents=True, exist_ok=True)
@@ -114,8 +130,19 @@ class Speech:
     async def close(self) -> None:
         await self.client.aclose()
 
-    def _key(self, text: str, speed: float, voice: str) -> str:
-        raw = f"{self.s.tts_model}|{voice}|{speed:.2f}|{self.s.tts_stability}|{self.s.tts_style}|{text}"
+    def note_style(self, text: str, style: str) -> None:
+        """The brain chose a tone for this reply: the voice will follow it when the TV asks for the text."""
+        self.styles[_gist(text)] = style
+        while len(self.styles) > STYLES_KEPT:
+            self.styles.pop(next(iter(self.styles)))
+
+    def tone(self, text: str) -> tuple[float, float]:
+        """(stability, style) for this text: by its reply's speaking_style, else the configured defaults."""
+        style = self.styles.get(_gist(text))
+        return STYLE_VOICE.get(style, (self.s.tts_stability, self.s.tts_style))
+
+    def _key(self, text: str, speed: float, voice: str, tone: tuple[float, float]) -> str:
+        raw = f"{self.s.tts_model}|{voice}|{speed:.2f}|{tone[0]}|{tone[1]}|{text}"
         return hashlib.sha1(raw.encode("utf-8")).hexdigest()
 
     async def speak(self, text: str, lang: str = "uk", speed: float = 1.0) -> AsyncIterator[bytes]:
@@ -129,7 +156,8 @@ class Speech:
         if not text:
             raise TtsUnavailable("empty text")
         speed = max(0.7, min(1.2, speed))
-        key = self._key(text, speed, voice)
+        tone = self.tone(text)
+        key = self._key(text, speed, voice, tone)
         cached = self.cache / f"{key}.lts" if self.cache and len(text) <= CACHE_MAX_CHARS else None
         if cached and cached.exists():
             data = cached.read_bytes()
@@ -142,11 +170,11 @@ class Speech:
         limit = self.s.tts_monthly_char_limit
         if limit and self.usage.get(self._month(), 0) + len(text) > limit:
             raise TtsUnavailable(f"monthly limit of {limit} characters reached")
-        upstream, rate, model = await self._open(text, lang, speed, voice)
+        upstream, rate, model = await self._open(text, lang, speed, voice, tone)
         self._count(len(text))
         return self._relay(upstream, rate, model, text, cached)
 
-    async def _open(self, text: str, lang: str, speed: float, voice: str):
+    async def _open(self, text: str, lang: str, speed: float, voice: str, tone: tuple[float, float]):
         attempts = [(self.s.tts_model, self.s.tts_sample_rate)]
         if self.s.tts_fallback_model and self.s.tts_fallback_model != self.s.tts_model:
             attempts.append((self.s.tts_fallback_model, self.s.tts_sample_rate))
@@ -158,9 +186,9 @@ class Speech:
                 "text": text,
                 "model_id": model,
                 "voice_settings": {
-                    "stability": self.s.tts_stability,
+                    "stability": tone[0],
                     "similarity_boost": self.s.tts_similarity,
-                    "style": self.s.tts_style,
+                    "style": tone[1],
                     "use_speaker_boost": True,
                     "speed": speed,
                 },
