@@ -42,10 +42,11 @@ KEEP_ATTRS = ("brightness", "color_temp_kelvin", "current_temperature", "tempera
 TOOLS = [
     {
         "name": "home_status",
-        "description": "Read the current state of devices in the house (Home Assistant). Give the entity ids from the "
-                       "«Дім» list; an empty list means all of them.",
+        "description": "Read the current state of devices in the house (Home Assistant): only the ones the question "
+                       "is about, by their entity ids from the «Дім» list (at most 10).",
         "input_schema": {"type": "object", "properties": {
-            "entity_ids": {"type": "array", "items": {"type": "string"}}}, "required": ["entity_ids"]},
+            "entity_ids": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 10}},
+            "required": ["entity_ids"]},
     },
     {
         "name": "home_control",
@@ -213,7 +214,9 @@ class House:
         return json.dumps({"done": True, "cleaning": names, "repeat": repeat}, ensure_ascii=False)
 
     async def _status(self, ids: list[str]) -> str:
-        wanted = [i for i in ids if i in self.devices] or list(self.devices)
+        wanted = [i for i in ids if i in self.devices][:10]
+        if not wanted:   # never the whole house: that is thousands of tokens nobody asked for
+            return "name the devices: give their entity ids from the «Дім» list"
         states = {s["entity_id"]: s for s in await self._get("/api/states")}
         rows = []
         for eid in wanted:

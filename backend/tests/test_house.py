@@ -122,6 +122,13 @@ def test_status_keeps_only_useful_attributes():
                      "unit_of_measurement": "°C"}]
 
 
+def test_status_never_returns_the_whole_house():
+    h = _house([])
+    asyncio.run(h.refresh(force=True))
+    for ids in ([], ["sensor.nope"]):
+        assert asyncio.run(h.run("home_status", {"entity_ids": ids})).startswith("name the devices")
+
+
 def test_control_calls_the_service_of_the_entity_domain():
     calls: list = []
     h = _house(calls)
