@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to Shushyk are documented here. The format follows
+All notable changes to Zhuzhyk are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/). The version itself lives in the `VERSION` file.
 
@@ -8,6 +8,24 @@ All notable changes to Shushyk are documented here. The format follows
 версії - [семантичні](https://semver.org/lang/uk/). Сама версія живе у файлі `VERSION`.
 
 ## [Unreleased]
+
+## [2.0.0] - 2026-12-19
+
+### Changed / Змінено
+
+- 🏷️ Латинська назва знову **Zhuzhyk** (як за офіційною транслітерацією «Жужик»), а не Shushyk: застосунок
+  `com.zhuzhyk.tv`, образи `ghcr.io/<owner>/zhuzhyk-*`, проєкт Compose `zhuzhyk`, змінні `ZHUZHYK_*`,
+  APK `zhuzhyk-<версія>.apk`.
+  The Latin name is Zhuzhyk again (the official transliteration of «Жужик»), not Shushyk.
+
+### Upgrading / Як оновитись
+
+- Телевізор: застосунок має нову назву пакета, тож сам не оновиться. Встанови `zhuzhyk-2.0.0.apk`,
+  введи в налаштуваннях IP ПК і токен, потім видали старий «Shushyk» (`com.shushyk.tv`).
+  TV: the package name changed, so install `zhuzhyk-2.0.0.apk` by hand, then remove `com.shushyk.tv`.
+- ПК: у `.env` перейменуй `SHUSHYK_TOKEN` на `ZHUZHYK_TOKEN` (старе ім'я поки теж читається), потім
+  `docker compose -p shushyk down` і `docker compose up -d`. Пам'ять і голоси в `data/` лишаються.
+  PC: rename `SHUSHYK_TOKEN` to `ZHUZHYK_TOKEN` in `.env` (the old name still works), then restart the stack.
 
 ## [1.1.0] - 2026-12-19
 
@@ -64,6 +82,7 @@ All notable changes to Shushyk are documented here. The format follows
 - 🏷️ Версія в кутку екрана (`v.1.0.0`), єдине джерело версії - файл `VERSION`.
   The version in the screen corner (`v.1.0.0`), one source of truth - the `VERSION` file.
 
-[Unreleased]: https://github.com/adminpb/shushyk/compare/v1.1.0...HEAD
-[1.1.0]: https://github.com/adminpb/shushyk/compare/v1.0.0...v1.1.0
-[1.0.0]: https://github.com/adminpb/shushyk/releases/tag/v1.0.0
+[Unreleased]: https://github.com/adminpb/Zhuzhyk/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/adminpb/Zhuzhyk/compare/v1.1.0...v2.0.0
+[1.1.0]: https://github.com/adminpb/Zhuzhyk/compare/v1.0.0...v1.1.0
+[1.0.0]: https://github.com/adminpb/Zhuzhyk/releases/tag/v1.0.0
