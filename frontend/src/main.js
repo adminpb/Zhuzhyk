@@ -320,7 +320,7 @@ function finishSpeaking() {
 /** Commands are carried out, not just promised (Вовчик's wishes are law). */
 function obey(cmd) {
   native.log('info', `command ${cmd}`);
-  if (cmd === 'sleep') { talkUntil = 0; director.sleepNow(); }
+  if (cmd === 'sleep') { talkUntil = 0; director.sleepNow(true); }   // sent to bed: up only when called
   else if (cmd === 'volume_up' || cmd === 'volume_down') { native.adjustVolume(cmd === 'volume_up' ? 1 : -1); face.gesture('nod'); }
   else if (cmd === 'speak_slower' || cmd === 'speak_faster') { native.changeSpeechRate(cmd === 'speak_slower' ? -0.1 : 0.1); face.gesture('nod'); }
   else if (cmd === 'calm' || cmd === 'play') { director.setCalm(cmd === 'calm'); face.gesture('nod'); }

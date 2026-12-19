@@ -646,8 +646,10 @@ export class Director {
     this.ambient = null; this.afterSpeech = null;
   }
 
-  /** Asked to go to sleep: a yawn, good night, eyes closed. */
-  sleepNow() {
+  /** Asked to go to sleep: a yawn, good night, eyes closed. told: someone sent him to bed, so he sleeps until
+   *  called by name (no getting up by himself to decorate). */
+  sleepNow(told = false) {
+    this.told = told;
     this.reset(); this.mood = 'drowsy'; this.idle = -1e9; this.ambient = null; this.afterSpeech = null;
     this.c.st.run(fallAsleep(this.c));
   }
@@ -669,13 +671,15 @@ export class Director {
     if (state === 'sleeping') {                     // he mumbles in his sleep now and then
       if ((this.sleepTalk -= dt) <= 0) { this.sleepTalk = rand(70, 160); this.c.mumble(pick(SLEEP_TALK)); }
       // the holidays by day: a short nap, then he gets up by himself, the house is not decorated yet
+      this.slept = true;
       this.napped = (this.napped || 0) + dt;
-      if (this.napped > NAP_S && chores(this.c) && !isNight() && this.c.wakeSelf) {
+      if (this.napped > NAP_S && !this.told && chores(this.c) && !isNight() && this.c.wakeSelf) {
         this.napped = 0; this.c.wakeSelf();
         this.reset(); this.mood = 'bored'; this.next = 6;
       }
       return;
     }
+    if (this.slept) { this.slept = false; this.told = false; }   // up again: his next nap of his own may end by itself
     this.napped = 0;
     if (state !== 'idle') return;
     if (this.ambient) {           // the reply is over: finish the atmosphere with its little act
