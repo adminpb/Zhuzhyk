@@ -446,6 +446,9 @@ function makeClient() {
       status('токен?', 'bad'); setState('error'); subtitle(UK.unauthorized, 'hint');
     } else if (s === 'offline') {
       status('офлайн', 'bad');
+      // the PC mic speaks through this server: without it no stt.end will come, so stop waiting for one
+      // (the server says mic.status again once both are back)
+      pcMicStatus({ pc: false });
       // the status pill says it; SHUSHYK himself just looks worried for a moment and lives on
       if (state === 'thinking') { setState('idle'); subtitle(UK.offline, 'hint', 6000); }
       if (state === 'idle') face.setEmotion('concerned', 3);
@@ -461,14 +464,15 @@ function makeClient() {
   c.on('alarm.update', (a) => alarm.onUpdate(a));
   c.on('time.pong', (p) => timeSync.pong(p));
   // the PC microphone (ears/ears.py): while it runs it listens instead of the TV's own mic
-  c.on('mic.status', ({ pc }) => {
+  const pcMicStatus = ({ pc }) => {
     if (!!pc === native.hasPcMic()) return;
     const was = listenMode;
     if (was) { native.stopListening(); listenMode = null; }   // close the mic that is open now
     native.setPcMic(pc ? { send: (type, payload) => c.send(type, payload || {}) } : null);
     native.log('info', `PC microphone ${pc ? 'on' : 'off'}`);
     if (was === 'wake' && state === 'sleeping') scheduleWake(500);
-  });
+  };
+  c.on('mic.status', pcMicStatus);
   c.on('mic.event', ({ type, payload }) => native.inject(type, payload));
   c.on('error', (p) => {
     native.log('warn', `server error ${p.code}`);
