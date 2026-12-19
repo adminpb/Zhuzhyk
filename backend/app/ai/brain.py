@@ -25,6 +25,19 @@ FALLBACK_BETA = "server-side-fallback-2026-07-01"
 MAX_PAUSE_RESUMES = 3
 MAX_TOOL_ROUNDS = 5        # house tool calls in one turn (look, act, check)
 
+# Web search on demand: the server tool's definition is ~6k tokens in every request, so the turn only carries
+# this small client tool; when it is called, a separate request with the real web search finds the answer.
+SEARCH_TOOL = {
+    "name": "web_search",
+    "description": "Search the internet for anything current or that changes (news, prices, schedules, events, "
+                   "sports results, opening hours) or a fact you are not sure about. Give one precise query, with "
+                   "the city and date when they matter. Returns a short summary of what was found.",
+    "input_schema": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
+}
+SEARCH_SYSTEM = ("Ти шукаєш в інтернеті для домашнього помічника. Знайди відповідь на запит і дай стислий "
+                 "фактичний підсумок українською: 2–5 речень із конкретними цифрами, датами, назвами. "
+                 "Нічого не вигадуй; якщо не знайшов, так і скажи.")
+
 _WEEKDAYS_UK = ["понеділок", "вівторок", "середа", "четвер", "пʼятниця", "субота", "неділя"]
 
 
@@ -56,9 +69,7 @@ class ClaudeBrain:
     def _tools(self) -> list[dict[str, Any]]:
         tools: list[dict[str, Any]] = []
         if self._s.web_search:
-            # No user_location: the search API rejects country "UA". The home city and time travel in the
-            # per-turn context note instead, and the model puts the city into its queries.
-            tools.append({"type": "web_search_20260318", "name": "web_search", "max_uses": self._s.web_search_max_uses})
+            tools.append(SEARCH_TOOL)
         if self._house is not None and self._house.devices:
             tools.extend(house_mod.TOOLS)
         return tools
@@ -111,6 +122,40 @@ class ClaudeBrain:
                 log.warning("usage not counted: %s", e)
         return response
 
+    async def _search(self, query: str) -> str:
+        """One web search, asked as its own small request so the turn never carries the search tool."""
+        query = " ".join(str(query).split())[:300]
+        if len(query) < 3:   # a stray call ("x") must not cost a search: answer from what is already found
+            return "query too short: no search made; answer with what you already have"
+        now = datetime.fromtimestamp(self._clock() / 1000, self._s.zone)
+        city = self._s.home_city or self._line(self._home, "home") or self._s.weather_city
+        params: dict[str, Any] = dict(
+            model=self._s.claude_model, max_tokens=1024, system=SEARCH_SYSTEM,
+            # No user_location: the search API rejects country "UA"; the city and date go into the question.
+            tools=[{"type": "web_search_20260318", "name": "web_search", "max_uses": self._s.web_search_max_uses}],
+            messages=[{"role": "user", "content": f"Сьогодні {now:%d.%m.%Y}, місто дому: {city}. Запит: {query}"}],
+        )
+        response = await self._create(params)
+        for _ in range(MAX_PAUSE_RESUMES):
+            if response.stop_reason != "pause_turn":
+                break
+            params["messages"] = [*params["messages"], {"role": "assistant", "content": response.content}]
+            response = await self._create(params)
+        text = " ".join(b.text for b in response.content if getattr(b, "type", None) == "text").strip()
+        log.info("web search %r -> %d chars", query[:80], len(text))
+        return text or "nothing found"
+
+    async def _run_tool(self, name: str, args: dict[str, Any]) -> str:
+        if name == "web_search":
+            try:
+                return await self._search(args.get("query", ""))
+            except anthropic.APIError as e:
+                log.warning("web search failed: %s", e)
+                return "web search is unavailable right now"
+        if self._house is not None:
+            return await self._house.run(name, args)
+        return f"unknown tool {name}"
+
     async def reply(
         self, history: list[dict[str, Any]], user_text: str, language: str, who: WhoSpeaks | None = None,
         situation: str = "",
@@ -150,14 +195,14 @@ class ClaudeBrain:
                     messages.append({"role": "assistant", "content": response.content})
                     if container:
                         params["container"] = container
-                elif response.stop_reason == "tool_use" and rounds < MAX_TOOL_ROUNDS and self._house is not None:
-                    # the house tools run here (Home Assistant), their results go back in the same turn
+                elif response.stop_reason == "tool_use" and rounds < MAX_TOOL_ROUNDS:
+                    # client tools run here (the house, web search on demand), results go back in the same turn
                     rounds += 1
                     messages.append({"role": "assistant", "content": response.content})
                     results = []
                     for b in response.content:
                         if getattr(b, "type", None) == "tool_use":
-                            out = await self._house.run(b.name, dict(b.input or {}))
+                            out = await self._run_tool(b.name, dict(b.input or {}))
                             log.info("tool %s %s -> %.160s", b.name, json.dumps(b.input, ensure_ascii=False)[:160], out)
                             results.append({"type": "tool_result", "tool_use_id": b.id, "content": out})
                     messages.append({"role": "user", "content": results})

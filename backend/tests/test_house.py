@@ -87,6 +87,33 @@ def test_vacuum_cleans_rooms_by_name_with_repeats():
     assert "unknown room" in out and "Кухня" in out and len(calls) == n
 
 
+def test_plumbing_and_diagnostics_stay_out_of_his_list():
+    h = _house([])
+    orig = h._ws
+
+    async def ws(*commands):
+        entities, devices, areas = await orig(*commands)
+        return [entities + [{"entity_id": "sensor.plug_linkquality", "entity_category": "diagnostic"},
+                            {"entity_id": "switch.plug_child_lock", "entity_category": "config"},
+                            {"entity_id": "light.old", "hidden_by": "user"}], devices, areas]
+    h._ws = ws
+    extra = [{"entity_id": e, "state": "on", "attributes": {}} for e in
+             ("sensor.plug_linkquality", "switch.plug_child_lock", "light.old", "update.plug", "sun.sun")]
+    STATES.extend(extra)
+    try:
+        asyncio.run(h.refresh(force=True))
+    finally:
+        del STATES[-len(extra):]
+    assert not {e["entity_id"] for e in extra} & set(h.devices) and "light.kitchen" in h.devices
+    h.include = ["switch.*_child_lock"]
+    STATES.extend(extra)
+    try:
+        asyncio.run(h.refresh(force=True))
+    finally:
+        del STATES[-len(extra):]
+    assert "switch.plug_child_lock" in h.devices and "sensor.plug_linkquality" not in h.devices
+
+
 def test_status_keeps_only_useful_attributes():
     h = _house([])
     asyncio.run(h.refresh(force=True))

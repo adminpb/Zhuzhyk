@@ -25,6 +25,11 @@ from .config import Settings
 log = logging.getLogger("shushyk.house")
 
 CATALOG_TTL = 600          # s: the list of entities is re-read every ten minutes
+# Not for him: HA's own plumbing. With the entities HA marks as settings or diagnostics (Zigbee link quality,
+# last seen, identify buttons, child locks…) and hidden ones, these stay out of his list: fewer tokens, less noise.
+SKIP_DOMAINS = {"update", "tts", "stt", "notify", "zone", "sun", "image", "conversation", "event", "wake_word",
+                "assist_satellite", "ai_task", "tag"}
+SKIP_CATEGORIES = {"config", "diagnostic"}
 READ_ONLY = {"sensor", "binary_sensor", "weather", "sun", "person", "device_tracker", "zone", "event"}
 # actions that open the house or switch its guard off: only after an explicit yes
 RISKY_SERVICES = {"unlock", "open", "open_cover", "open_valve", "alarm_disarm", "set_cover_position"}
@@ -32,7 +37,7 @@ RISKY_DOMAINS = {"lock", "alarm_control_panel"}
 RISKY_COVERS = {"garage", "gate", "door"}
 KEEP_ATTRS = ("brightness", "color_temp_kelvin", "current_temperature", "temperature", "target_temp_low",
               "target_temp_high", "hvac_action", "current_position", "percentage", "volume_level", "media_title",
-              "unit_of_measurement", "device_class", "battery_level")
+              "unit_of_measurement", "device_class", "battery_level", "options")
 
 TOOLS = [
     {
@@ -65,6 +70,7 @@ class House:
         self.url = settings.ha_url.rstrip("/")
         self.token = settings.ha_token
         self.exclude = [p.strip() for p in settings.ha_exclude.split(",") if p.strip()]
+        self.include = [p.strip() for p in settings.ha_include.split(",") if p.strip()]
         self.aliases = {k.strip().lower(): v.strip() for k, _, v in
                         (a.partition("=") for a in settings.ha_room_aliases.split(",")) if k.strip() and v.strip()}
         self.rooms: dict[str, dict[str, int]] = {}   # vacuum entity_id -> room name -> segment id (Roborock map)
@@ -101,9 +107,14 @@ class House:
         reg = {e["entity_id"]: e for e in entities}
         found: dict[str, dict[str, Any]] = {}
         for eid, st in states.items():
+            e, attrs = reg.get(eid, {}), st.get("attributes", {})
             if any(fnmatch.fnmatchcase(eid, p) for p in self.exclude):
                 continue
-            e, attrs = reg.get(eid, {}), st.get("attributes", {})
+            wanted = (any(fnmatch.fnmatchcase(eid, p) for p in self.include)
+                      or attrs.get("device_class") == "battery")   # «скільки заряду в пилососа?»
+            if not wanted and (eid.split(".", 1)[0] in SKIP_DOMAINS or e.get("entity_category") in SKIP_CATEGORIES
+                               or e.get("hidden_by")):
+                continue
             area = e.get("area_id") or device_area.get(e.get("device_id"))
             found[eid] = {"name": attrs.get("friendly_name") or eid, "area": area_name.get(area, ""),
                           "domain": eid.split(".", 1)[0], "device_class": attrs.get("device_class", "")}

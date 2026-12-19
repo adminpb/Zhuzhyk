@@ -55,6 +55,7 @@ class Settings(BaseSettings):
     ha_url: str = "http://host.docker.internal:8123"
     ha_token: str = ""
     ha_room_aliases: str = ""   # other names of vacuum rooms: "приймальня=Вітальня, зала=Вітальня"
+    ha_include: str = ""   # shown although HA marks them as settings/diagnostics: patterns, e.g. "sensor.*_status"
     ha_exclude: str = ""   # entities he must neither see nor touch: comma-separated patterns, e.g. "*roborock_s5_max*"
 
     # The alarm clock: one alarm at a time, kept across restarts ("" = only in memory, e.g. tests).
