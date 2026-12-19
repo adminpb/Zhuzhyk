@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.util.Log
+import android.widget.Toast
 import androidx.core.content.FileProvider
 import org.json.JSONObject
 import java.io.File
@@ -17,13 +18,14 @@ import java.security.MessageDigest
 import java.util.concurrent.Executors
 
 /**
- * The TV app updates itself: about a minute after start and then every 6 hours it asks the PC
+ * The TV app updates itself: about a minute after each start it asks the PC
  * (GET /api/update, the newest GitHub release), downloads a newer APK over HTTPS into the app cache,
  * checks its SHA-256 and package, and tells the page (`update.ready`). The page lets Жужик announce it and
  * calls installUpdate(); the system installer then asks the user to confirm (Android 9 cannot install silently).
  *
  * Events to the page: update.ready {version, notes}, update.permission {version} (the user must allow
- * "install unknown apps" for this app first), update.error {message}.
+ * "install unknown apps" for this app first), update.denied {version} (back from that screen without it),
+ * update.error {message}.
  */
 class UpdateChecker(
     private val activity: MainActivity,
@@ -92,6 +94,7 @@ class UpdateChecker(
                 awaitingPermission = true
                 emit("update.permission", JSONObject().put("version", r.version))
                 Log.i(TAG, "asking for the install-unknown-apps permission")
+                permissionHint()
                 return
             } catch (e: ActivityNotFoundException) {
                 Log.w(TAG, "no unknown-apps settings screen on this TV: the installer will ask itself")
@@ -107,11 +110,23 @@ class UpdateChecker(
         if (awaitingPermission) {
             awaitingPermission = false
             if (activity.packageManager.canRequestPackageInstalls()) ready?.let { launchInstaller(it) }
-            else Log.i(TAG, "install-unknown-apps not allowed: the update waits for the next time")
+            else {
+                Log.i(TAG, "install-unknown-apps not allowed: the page asks again")
+                ready?.let { emit("update.denied", JSONObject().put("version", it.version)) }
+            }
         } else if (installOnResume) {
             installOnResume = false
             ui.postDelayed({ install() }, 3_000L)
         }
+    }
+
+    /** The settings screen hides the page: say what to do over it (a toast lasts 3.5 s, so twice). */
+    private fun permissionHint() {
+        val show = Runnable {
+            if (awaitingPermission) Toast.makeText(activity.applicationContext, PERMISSION_HINT, Toast.LENGTH_LONG).show()
+        }
+        ui.postDelayed(show, 700L)
+        ui.postDelayed(show, 4_500L)
     }
 
     private fun launchInstaller(r: Ready) {
@@ -276,6 +291,7 @@ class UpdateChecker(
     companion object {
         private const val TAG = "ZHUZHYK-UPDATE"
         private const val APK_MIME = "application/vnd.android.package-archive"
+        private const val PERMISSION_HINT = "Жужик: натисни OK на «Жужик» один раз (перемикач увімкнеться), потім «Назад»"
         private const val FIRST_CHECK_MS = 60_000L
         private const val FALLBACK_INSTALL_MS = 20 * 60_000L
         private const val MAX_APK_BYTES = 200L * 1024 * 1024

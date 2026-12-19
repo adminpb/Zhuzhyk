@@ -104,6 +104,10 @@ class ZhuzhykBridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun checkUpdate() = activity.runOnUiThread { activity.updater.checkNow() }
 
+    /** May the app install updates (the TV's «Невідомі джерела» switch for Жужик)? */
+    @JavascriptInterface
+    fun canInstallUpdates(): Boolean = activity.packageManager.canRequestPackageInstalls()
+
     @JavascriptInterface
     fun log(level: String, msg: String) {
         when (level.lowercase()) {

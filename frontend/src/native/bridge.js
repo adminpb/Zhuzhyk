@@ -179,4 +179,9 @@ export function pendingUpdate() {
 }
 export function ackUpdate() { if (N && N.ackUpdate) N.ackUpdate(); }
 export function installUpdate() { if (N && N.installUpdate) N.installUpdate(); }
+/** May the app install updates (the TV's «Невідомі джерела» switch)? null when the app is older than 2.1.1. */
+export function canInstallUpdates() {
+  if (!N || typeof N.canInstallUpdates !== 'function') return null;
+  try { return !!N.canInstallUpdates(); } catch { return null; }
+}
 export function checkUpdate() { if (N && N.checkUpdate) N.checkUpdate(); }
