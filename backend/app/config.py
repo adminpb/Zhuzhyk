@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     )
 
     # Claude. The key is read by the Anthropic SDK from ANTHROPIC_API_KEY (or an `ant auth login` profile).
-    claude_model: str = "claude-opus-5-5"
+    claude_model: str = "claude-sonnet-5-5"
     # Voice chat wants short, quick turns: low effort keeps latency down.
     claude_effort: str = "low"
     claude_max_tokens: int = 4096
