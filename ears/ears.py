@@ -455,6 +455,9 @@ async def main() -> None:
         except sd.PortAudioError as e:
             log.warning("microphone error: %s", e)
             await asyncio.sleep(5)
+        except Exception:  # noqa: BLE001 - e.g. a handshake cut short while the backend restarts: never die
+            log.exception("connection failed: retrying")
+            await asyncio.sleep(5)
         finally:
             mic.close()
 
@@ -479,3 +482,6 @@ if __name__ == "__main__":
         asyncio.run(main())
     except KeyboardInterrupt:
         pass
+    except BaseException:
+        log.exception("ears stopped")   # pythonw has no console: leave the reason in the log
+        raise
