@@ -9,6 +9,22 @@ All notable changes to Zhuzhyk are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-20
+
+### Added / Додано
+
+- 🎙️ Вуха на ПК самі налаштовують масив ReSpeaker при кожному запуску (`EARS_DSP=quiet`): без шумозаглушення,
+  штучного фонового шуму й придушення відлуння - у тихій кімнаті вони лише псують голос для Whisper. Спрямування
+  на голос і автопідсилення лишаються. Масив забуває налаштування після вимкнення живлення, тож вони ставляться
+  щоразу. Потрібні драйвер libusb-win32 на «SEEED Control» (Zadig) і pyusb.
+  The PC ears set the ReSpeaker's processing at every start: no noise suppression, comfort noise or echo
+  suppression in a quiet room; the beamformer and gain control stay.
+- 🧭 Напрям кожної фрази: масив чує, звідки голос, і Жужик пише кут у лог. З `EARS_TV_FILTER=1` фраза з боку
+  телевізора (`EARS_TV_DOA`, напр. `130-185`) без імені Жужика - це телевізор, навіть у 30 секундах після відповіді.
+  Поки фільтр вимкнений: спершу дивимось кути в логах.
+  The direction of each phrase is logged; with EARS_TV_FILTER=1 phrases from the TV's side without his name are
+  ignored, even in the answer window.
+
 ## [2.1.1] - 2026-12-19
 
 ### Fixed / Виправлено
@@ -125,7 +141,8 @@ All notable changes to Zhuzhyk are documented here. The format follows
 - 🏷️ Версія в кутку екрана (`v.1.0.0`), єдине джерело версії - файл `VERSION`.
   The version in the screen corner (`v.1.0.0`), one source of truth - the `VERSION` file.
 
-[Unreleased]: https://github.com/adminpb/Zhuzhyk/compare/v2.1.1...HEAD
+[Unreleased]: https://github.com/adminpb/Zhuzhyk/compare/v2.2.0...HEAD
+[2.2.0]: https://github.com/adminpb/Zhuzhyk/compare/v2.1.1...v2.2.0
 [2.1.1]: https://github.com/adminpb/Zhuzhyk/compare/v2.1.0...v2.1.1
 [2.1.0]: https://github.com/adminpb/Zhuzhyk/compare/v2.0.2...v2.1.0
 [2.0.2]: https://github.com/adminpb/Zhuzhyk/compare/v2.0.1...v2.0.2
