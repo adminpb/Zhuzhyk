@@ -370,24 +370,30 @@ native.on('stt.processing', () => {
 const CALLED = /(^|[^а-яіїєґ])(жу+[жчш]+[иіеєы]+к|в?ужик|ж?ножику|шу[шж]ик|жуджик)|zhuzh|zhuzhyk/i;
 // a bare «Дякую.» needs no answer, and Whisper makes it up out of silence: without his name it is not for him
 const THANKS = /^\s*(дякую|дякуємо|спасибі|спасибо|дяка)[\s.,!…]*$/i;
-native.on('stt.result', ({ text, utterance_id, speaker }) => {
+native.on('stt.result', ({ text, utterance_id, speaker, doa, from_tv: fromTv }) => {
   face.voice = 0; face.hearing = false;
   const mode = listenMode;
   listenMode = null;
   text = (text || '').trim();
+  const from = Number.isInteger(doa) ? ` [${doa}°${fromTv ? ', TV side' : ''}]` : '';   // the PC mic's direction
   if (text && ownEcho(text)) {   // his own voice came back through the mic
     native.log('info', `heard my own voice: «${text.slice(0, 60)}»`);
     if (mode === 'wake' && state === 'sleeping') scheduleWake(500);
     return;
   }
   if (mode === 'wake' && state === 'sleeping') {
-    if (!CALLED.test(text)) { native.log('info', `asleep: heard talk, not his name: «${text.slice(0, 80)}»`); scheduleWake(500); return; }
+    if (!CALLED.test(text)) { native.log('info', `asleep: heard talk, not his name: «${text.slice(0, 80)}»${from}`); scheduleWake(500); return; }
     wakeUp();
     director.activity();
   } else if (mode === 'wake') {   // awake, the room ear: only what is meant for him
     wakeFails = 0;
-    if (!CALLED.test(text) && (performance.now() > talkUntil || THANKS.test(text))) { native.log('info', `heard talk, not for him: «${text.slice(0, 80)}»`); return; }
+    // from the TV's side (ears, EARS_TV_FILTER) without his name: the TV talking, even in the answer window
+    if (!CALLED.test(text) && (fromTv || performance.now() > talkUntil || THANKS.test(text))) {
+      native.log('info', `heard talk, not for him: «${text.slice(0, 80)}»${from}`);
+      return;
+    }
   }
+  if (text && from) native.log('info', `heard${from}: «${text.slice(0, 80)}»`);
   if (text) sendText(text, utterance_id || null, (speaker && speaker.name) || null);
 });
 native.on('stt.error', ({ code, message }) => {

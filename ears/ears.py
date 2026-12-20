@@ -8,6 +8,9 @@ and reports the same stt.* events, which the backend relays to the page.
 The microphone runs all the time, so a phrase never loses its first syllable: half a second before the start
 is always at hand. Without a microphone this program stays disconnected and the TV listens with its own mic.
 
+On a ReSpeaker USB Mic Array (respeaker.py) it also sets the chip's sound processing (EARS_DSP) whenever the
+microphone opens, and tells the page which way each phrase came from (EARS_TV_DOA, EARS_TV_FILTER).
+
 Run:   ears\\.venv\\Scripts\\python ears\\ears.py      (settings: EARS_* variables, see the README)
 """
 
@@ -30,6 +33,8 @@ import httpx
 import numpy as np
 import sounddevice as sd
 import websockets
+
+from respeaker import ReSpeaker, in_range, parse_range
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -75,6 +80,9 @@ TOKEN = setting("ZHUZHYK_TOKEN") or setting("SHUSHYK_TOKEN")
 DEVICE = setting("EARS_DEVICE", "ReSpeaker")            # part of the input device's name
 MIN_TALK_RMS = float(setting("EARS_MIN_TALK_RMS", "140"))     # awake: a quieter voice still counts
 MIN_SPEECH_RMS = float(setting("EARS_MIN_WAKE_RMS", "220"))   # asleep: only clear speech wakes him
+DSP_PRESET = setting("EARS_DSP", "quiet")                 # the ReSpeaker's processing: quiet (no noise suppression) | factory
+TV_DOA = parse_range(setting("EARS_TV_DOA", ""))          # where the TV is, as the array hears it: "130-185" degrees
+TV_FILTER = setting("EARS_TV_FILTER", "0") == "1"          # 1: phrases from there without his name are the TV's
 
 
 # ---------------------------------------------------------------- microphone
@@ -194,6 +202,7 @@ class Recording:
         self.stop_requested = False
         self.cancelled = False
         self.clock_reset = False
+        self.t_speech = self.t_end = 0.0   # monotonic: the phrase, for its direction
 
     async def run(self) -> None:
         try:
@@ -283,6 +292,7 @@ class Recording:
                     speech.clear()
                     continue
                 log.info("speech ends: %d ms, voiced %d ms", spoke, voiced * 20)
+                self.t_speech, self.t_end = t_speech, time.monotonic()
                 break
         if self.cancelled or not speech:
             return None
@@ -304,17 +314,22 @@ class Recording:
         data = r.json()
         text = str(data.get("text") or "").strip()
         sp = data.get("speaker") or {}
-        log.info("recognized %d chars, speaker=%s score=%s", len(text), sp.get("name") or "-", sp.get("score"))
+        rs = self.ears.respeaker
+        doa = rs.direction(self.t_speech - 0.3, self.t_end) if rs is not None and self.t_end else None
+        tv_side = doa is not None and TV_DOA is not None and in_range(doa, TV_DOA)
+        log.info("recognized %d chars, speaker=%s score=%s, direction=%s%s", len(text), sp.get("name") or "-",
+                 sp.get("score"), "-" if doa is None else f"{doa} deg", " (the TV's side)" if tv_side else "")
         if not text:
             return await self.error(7, "nothing recognized")
         await self.emit("stt.result", {"text": text, "utterance_id": data.get("utterance_id") or None,
-                                       "speaker": {"name": sp.get("name") or None, "score": sp.get("score") or 0.0}})
+                                       "speaker": {"name": sp.get("name") or None, "score": sp.get("score") or 0.0},
+                                       "doa": doa, "from_tv": tv_side and TV_FILTER})
 
 
 # ---------------------------------------------------------------- the connection
 class Ears:
-    def __init__(self, mic: Mic, http: httpx.AsyncClient) -> None:
-        self.mic, self.http = mic, http
+    def __init__(self, mic: Mic, http: httpx.AsyncClient, respeaker: ReSpeaker | None = None) -> None:
+        self.mic, self.http, self.respeaker = mic, http, respeaker
         self.ws = None
         self.rec: Recording | None = None
         self.task: asyncio.Task | None = None
@@ -387,11 +402,11 @@ class Ears:
             self.rec.cancelled = self.rec.stop_requested = True
 
 
-async def session(mic: Mic) -> None:
+async def session(mic: Mic, respeaker: ReSpeaker | None) -> None:
     """One life of the connection: the mic is open; returns when the mic or the server goes away."""
     url = BACKEND.replace("http", "ws", 1) + f"/ws/ears?token={quote(TOKEN)}"
     async with httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=4.0)) as http:
-        ears = Ears(mic, http)
+        ears = Ears(mic, http, respeaker)
         pump = asyncio.create_task(ears.pump())
         try:
             async with websockets.connect(url, ping_interval=20, ping_timeout=20, max_size=2**20) as ws:
@@ -427,6 +442,7 @@ async def main() -> None:
     waiting_for_mic = False
     while True:
         mic = Mic(loop)
+        respeaker: ReSpeaker | None = None
         try:
             if not mic.open():
                 if not waiting_for_mic:
@@ -435,7 +451,8 @@ async def main() -> None:
                 await asyncio.sleep(5)
                 continue
             waiting_for_mic = False
-            await session(mic)
+            respeaker = open_respeaker(mic)
+            await session(mic, respeaker)
         except websockets.InvalidStatus as e:
             log.warning("server refused the connection: %s", e)
             await asyncio.sleep(10)
@@ -459,7 +476,27 @@ async def main() -> None:
             log.exception("connection failed: retrying")
             await asyncio.sleep(5)
         finally:
+            if respeaker is not None:
+                respeaker.stop()
             mic.close()
+
+
+def open_respeaker(mic: Mic) -> ReSpeaker | None:
+    """A ReSpeaker array: its processing set (it forgets it at every power cycle) and its voice direction on."""
+    if "respeaker" not in mic.name.lower():
+        return None
+    rs = ReSpeaker()
+    if not rs.connect():
+        return None
+    try:
+        rs.apply(DSP_PRESET)
+    except Exception as e:  # noqa: BLE001 - the direction may still work
+        log.warning("mic DSP settings failed: %s", e)
+    rs.start()
+    if TV_DOA:
+        log.info("the TV is at %d-%d deg: %s", *TV_DOA, "its phrases without his name are ignored" if TV_FILTER
+                 else "only logged (EARS_TV_FILTER=0)")
+    return rs
 
 
 def setup_logging() -> None:
