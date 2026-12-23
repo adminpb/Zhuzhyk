@@ -1,5 +1,7 @@
 // WebSocket client for the ZHUZHYK server: v1 envelopes, auto-reconnect with backoff, keepalive.
 
+const PING_MS = 10000;
+
 export class ZhuzhykClient extends EventTarget {
   constructor(wsUrl, token) {
     super();
@@ -28,9 +30,11 @@ export class ZhuzhykClient extends EventTarget {
       this.backoff = 1000;
       this.emit('status', { state: 'online' });
       clearInterval(this.ping);
-      this.ping = setInterval(() => this.send('ping'), 20000);
+      this.pingAt = 0;
+      this.ping = setInterval(() => this.checkAlive(), PING_MS);
     };
     ws.onmessage = (e) => {
+      this.pingAt = 0;   // any word from the server will do
       let msg;
       try { msg = JSON.parse(e.data); } catch { return; }
       if (msg.type === 'session.ready') {
@@ -50,6 +54,15 @@ export class ZhuzhykClient extends EventTarget {
       this.backoff = Math.min(this.backoff * 1.8, 30000);
     };
     ws.onerror = () => {};   // onclose follows and handles it
+  }
+
+  /** After the TV's deep sleep the socket is dead, but nobody closes it: no answer since the last ping = reconnect. */
+  checkAlive() {
+    if (!this.pingAt) { this.pingAt = Date.now(); this.send('ping'); return; }
+    const { ws } = this, gone = ws.onclose;
+    ws.onclose = ws.onmessage = null;
+    ws.close();
+    gone({ code: 4000 });
   }
 
   close() {
