@@ -45,6 +45,7 @@ class Ears:
     def __init__(self) -> None:
         self.sock: WebSocket | None = None    # the ears program
         self.owner: WebSocket | None = None   # the TV page that asked for the current recording
+        self.music_page: WebSocket | None = None   # the page whose songs play now
 
     @property
     def connected(self) -> bool:
@@ -57,6 +58,8 @@ class Ears:
         """A new ears connection replaces an old one (a restarted program); returns the one replaced."""
         old, self.sock = self.sock, sock
         log.info("PC microphone connected%s", " (replacing the previous connection)" if old else "")
+        if self.music_page is not None:   # restarted in the middle of a song
+            await self.music(self.music_page, True)
         return old
 
     async def detach(self, sock: WebSocket) -> bool:
@@ -87,10 +90,17 @@ class Ears:
             await _send(self.sock, f"ears.{cmd}", {})
         return True
 
+    async def music(self, page: WebSocket | None, on: bool) -> None:
+        """Songs play on the TV: the ears wait for his name only, and what follows it goes to the page that plays."""
+        if on:
+            self.owner = page
+        self.music_page = page if on else None
+        await _send(self.sock, "ears.music", {"on": on})
+
     async def from_ears(self, payload: dict[str, Any]) -> None:
         """One stt.* event from the ears: to the page that asked for it."""
         type_ = str(payload.get("type") or "")
-        if type_.startswith("stt.") and not await _send(self.owner, "mic.event", payload):
+        if type_.startswith(("stt.", "music.")) and not await _send(self.owner, "mic.event", payload):
             self.owner = None
 
     async def copy_voice(self, frames: AsyncIterator[bytes]) -> AsyncIterator[bytes]:

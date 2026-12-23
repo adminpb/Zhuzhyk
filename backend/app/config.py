@@ -60,6 +60,8 @@ class Settings(BaseSettings):
 
     # The alarm clock: one alarm at a time, kept across restarts ("" = only in memory, e.g. tests).
     alarm_file: str = "data/alarm/alarm.json"
+    # The songs played and skipped lately: Claude learns the taste from them ("" = only in memory).
+    music_file: str = "data/music/history.json"
 
     # Exact time: the PC clock may drift, so the server keeps an NTP correction and the TV syncs to the server.
     # Empty = no NTP (system clock as is).

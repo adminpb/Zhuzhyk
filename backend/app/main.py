@@ -33,6 +33,7 @@ from .contract import (
 from .security import require_token, token_ok
 from .sessions import Session, SessionStore
 from .memory import HOME, PeopleMemory
+from .music import Music
 from .voice import Utterance, Voice, VoiceUnavailable, WhoSpeaks
 from .tts import Speech, TtsUnavailable
 from .usage import Spend, note as spend_note
@@ -104,13 +105,15 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
         app.state.sockets = set()      # open TV connections: server-initiated news (weather, alarm) goes to all
         app.state.ears = Ears()        # the PC microphone program (ears/ears.py), when it is running
         app.state.house = House(settings)   # Home Assistant: what is in the house and how to run it
+        app.state.music = Music(Path(settings.music_file) if settings.music_file else None)
         app.state.brain = brain or ClaudeBrain(settings, spend=app.state.spend,
                                                weather=lambda: app.state.weather.context_line(),
                                                alarm=lambda: app.state.alarm.context_line(),
                                                clock=app.state.ntp.now_ms,
                                                home=lambda: app.state.geo.place.city if app.state.weather.enabled
                                                else "",
-                                               house=app.state.house if app.state.house.enabled else None)
+                                               house=app.state.house if app.state.house.enabled else None,
+                                               music=app.state.music)
         app.state.sessions = SessionStore(settings.history_turns, settings.session_ttl_seconds, settings.default_language)
         app.state.voice = Voice(settings.voice_url, owner)
         app.state.memory = PeopleMemory(settings.memory_path)
@@ -463,15 +466,16 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
         return {"v": API_VERSION, "session_id": s.id, "language": s.language, "turns": len(s.history) // 2}
 
     @app.post("/api/stt", dependencies=[Depends(require_token)])
-    async def stt(request: Request, lang: str = ""):
-        """The TV posts one recorded utterance (WAV, 16 kHz mono); returns text + whose voice it was."""
+    async def stt(request: Request, lang: str = "", mode: str = ""):
+        """The TV posts one recorded utterance (WAV, 16 kHz mono); returns text + whose voice it was.
+        mode (ears.py while music plays): "glance" = only the words, "once" = nothing of it is kept."""
         wav = await request.body()
         if not wav:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "empty audio")
         if len(wav) > 2_000_000:
             raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "audio too long")
         try:
-            return await request.app.state.voice.transcribe(wav, lang or settings.default_language)
+            return await request.app.state.voice.transcribe(wav, lang or settings.default_language, mode)
         except VoiceUnavailable as e:
             log.warning("stt unavailable: %s", e)
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "voice service unavailable") from e
@@ -561,6 +565,8 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
         ears: Ears = websocket.app.state.ears
         if ears.connected:   # a PC microphone listens instead of the TV's own (none is the page's default)
             await send("mic.status", ears.status())
+        music: Music = websocket.app.state.music
+        music.ears = lambda on: ears.music(music.owner, on)
         websocket.app.state.sockets.add(websocket)
         busy = asyncio.Lock()
         try:
@@ -602,6 +608,10 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
                             log.exception("turn failed")
                             reply = fallback_reply(s.language)
                         await send("assistant.response", reply.model_dump(mode="json"), msg.id)
+                elif msg.type == "music.cmd":
+                    await music.command(websocket, send, str(msg.payload.get("name") or ""))
+                elif msg.type == "music.state":
+                    await music.active(websocket, bool(msg.payload.get("active")))
                 elif await ears.from_page(websocket, msg.type, msg.payload):
                     pass
                 else:
@@ -610,6 +620,7 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
             pass
         finally:
             websocket.app.state.sockets.discard(websocket)
+            await music.page_gone(websocket)
             await ears.page_gone(websocket)
 
     @app.websocket("/ws/ears")

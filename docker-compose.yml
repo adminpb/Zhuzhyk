@@ -24,11 +24,13 @@ services:
       TTS_CACHE_DIR: /data/tts/cache
       WEATHER_FILE: /data/weather/state.json
       ALARM_FILE: /data/alarm/alarm.json
+      MUSIC_FILE: /data/music/history.json
     volumes:
       - ${ZHUZHYK_HOST_DIR:-.}/data/memory:/data/memory   # what Жужик remembers about each person (people.json)
       - ${ZHUZHYK_HOST_DIR:-.}/data/tts:/data/tts         # Жужик's voice: chosen voice id, casting previews, cached short phrases
       - ${ZHUZHYK_HOST_DIR:-.}/data/weather:/data/weather # the last weather and the home's place (shown at once after a restart)
       - ${ZHUZHYK_HOST_DIR:-.}/data/alarm:/data/alarm     # the alarm clock (one alarm, survives a restart)
+      - ${ZHUZHYK_HOST_DIR:-.}/data/music:/data/music     # the songs played and skipped lately (his idea of your taste)
       # live frontend: edits show up on a page reload (browser, or the TV with "UI from PC" on)
       - ${ZHUZHYK_HOST_DIR:-.}/frontend:/srv/frontend:ro
     # healthcheck is defined in backend/Dockerfile (GET /health)
