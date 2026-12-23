@@ -42,6 +42,7 @@ import sounddevice as sd
 import websockets
 
 from barge import Barge
+from beat import Beat
 from calls import called
 from respeaker import ReSpeaker, in_range, parse_range
 
@@ -62,6 +63,7 @@ NO_SPEECH_MS = 7000
 MAX_SPEECH_MS = 15000
 MUSIC_WINDOW_FRAMES = 200      # 4 s looked through for his name while music plays
 MUSIC_STEP = 0.9               # seconds between two looks
+BEAT_STEP = 2.0                # seconds between two words about the beat
 
 log = logging.getLogger("ears")
 
@@ -94,6 +96,8 @@ MIN_SPEECH_RMS = float(setting("EARS_MIN_WAKE_RMS", "220"))   # asleep: only cle
 DSP_PRESET = setting("EARS_DSP", "quiet")                 # the ReSpeaker's processing: quiet (no noise suppression) | factory
 TV_DOA = parse_range(setting("EARS_TV_DOA", ""))          # where the TV is, as the array hears it: "130-185" degrees
 TV_FILTER = setting("EARS_TV_FILTER", "0") == "1"          # 1: phrases from there without his name are the TV's
+
+BEAT_LAG = float(setting("EARS_BEAT_LAG", "0.05"))         # the way to the TV's picture: network + its frames; more = he moves earlier
 
 BARGE = setting("EARS_BARGE", "1") != "0"                 # 0: nobody can interrupt him by voice
 BARGE_DB = float(setting("EARS_BARGE_DB", "4.2"))         # lower: quieter voices stop him, and so do more noises
@@ -131,6 +135,7 @@ class Mic:
         self._pending = np.zeros(0, dtype=np.float32)
         self._resample: Resampler | None = None
         self.name = ""
+        self.latency = 0.0   # seconds from a sound to its frame here
 
     def find(self) -> tuple[int, int] | None:
         """(device index, sample rate) of the first input whose name contains DEVICE; 16 kHz when it can."""
@@ -159,6 +164,7 @@ class Mic:
         self.stream = sd.InputStream(device=dev, channels=1, samplerate=rate, dtype="float32",
                                      blocksize=int(rate * 0.02), callback=self._callback)
         self.stream.start()
+        self.latency = float(self.stream.latency)
         log.info("microphone: %s", self.name)
         return True
 
@@ -376,6 +382,8 @@ class Ears:
         self.window: deque[np.ndarray] = deque(maxlen=MUSIC_WINDOW_FRAMES)
         self.muted_until = 0.0   # he talks himself: his own name there is not a call
         self.music: asyncio.Task | None = None
+        self.beat = Beat()
+        self.beats: asyncio.Task | None = None
 
     async def transcribe(self, pcm: np.ndarray, lang: str, mode: str = "") -> httpx.Response:
         return await self.http.post(f"{BACKEND}/api/stt?lang={quote(lang)}&mode={mode}", content=wav(pcm),
@@ -416,6 +424,23 @@ class Ears:
         finally:
             log.info("music is over: looked %d times, called %d", looks, calls)
 
+    async def follow_the_beat(self) -> None:
+        """Tells the page the tempo and the moment of the beat: he dances on the TV."""
+        said = None
+        while True:
+            await asyncio.sleep(BEAT_STEP)
+            if self.rec is not None or time.monotonic() < self.muted_until:
+                self.beat.reset()   # the song stands still, or it is his own voice
+                continue
+            b = self.beat.read()
+            if b is None:
+                continue
+            if said is None or abs(b["bpm"] - said) > 3:
+                said = b["bpm"]
+                log.info("music: the beat is %.0f a minute, sure %.2f%s", said, b["sure"], ", calm" if b["calm"] else "")
+            b["age"] = round(b["age"] + self.mic.latency + BEAT_LAG, 3)
+            await self.send_event("music.beat", b)
+
     def music_mode(self, on: bool) -> None:
         if on == (self.music is not None):
             return
@@ -424,9 +449,12 @@ class Ears:
             if self.rec is not None and self.rec.mode in ("wake", "room"):
                 self.rec.cancelled = self.rec.stop_requested = True
             self.music = asyncio.create_task(self.listen_over_music())
+            self.beat.reset()
+            self.beats = asyncio.create_task(self.follow_the_beat())
         else:
             self.music.cancel()
-            self.music = None
+            self.beats.cancel()
+            self.music = self.beats = None
 
     async def pump(self) -> None:
         """Every frame: into the pre-roll and the noise history, and to a running recording."""
@@ -434,6 +462,7 @@ class Ears:
             f = await self.mic.frames.get()
             if self.music is not None:
                 self.window.append(f)
+                self.beat.feed(f)
             if self._reader is not None:
                 self._reader.put_nowait(f)
             else:
