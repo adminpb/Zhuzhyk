@@ -145,6 +145,13 @@ export function setVolume(level) {
   else log('info', `setVolume(${level}) (no TV app)`);
 }
 
+// ---------- songs in the TV's own YouTube app (MusicRemote.kt, app 2.3.0+)
+export function canPlayMusic() { return !!(N && typeof N.playMusic === 'function'); }
+export function playMusic(id) { if (canPlayMusic()) N.playMusic(id); }
+export function musicKey(name) { if (canPlayMusic()) N.musicKey(name); }
+export function musicActive() { try { return canPlayMusic() && !!N.musicActive(); } catch { return false; } }
+export function endMusic(front) { if (canPlayMusic()) N.endMusic(!!front); }
+
 // ---------- the alarm clock's backup in the TV app (AlarmManager): brings the app forward at the time
 /** tvEpochMs: the alarm instant on the TV's own clock (trusted time − clockOffset()); trustedAt: the alarm's
  *  own `at`, handed back with alarm.ring so the page knows which alarm it was. */

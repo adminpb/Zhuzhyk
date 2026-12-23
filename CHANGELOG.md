@@ -19,10 +19,12 @@ All notable changes to Zhuzhyk are documented here. The format follows
 - 🔄 Сторінка оновлюється сама: коли на ПК з'являється новіша, Жужик перезавантажує її в тиху хвилину й не вітається
   вдруге. Перезапускати застосунок не треба. Сторінка, що не запустилася, щохвилини пробує знову.
   The page reloads itself at a quiet moment when the PC has a newer one, without greeting again.
-- 📺 Проба YouTube: попроси музику своїми словами (або коротко: «Жужику, музика») - і він вмикає 6 треків у телевізорі Жужика, а він танцює поруч. Пише в лог
-  бекенду старт, кадри/с і чи чує він своє ім'я крізь музику. Ще не функція: релізу з нею немає.
-  A YouTube trial: he plays six tracks on his own TV set and dances beside it, measuring start time, fps and
-  whether he hears his name over the music. Not a feature yet.
+- 🎵 Музика: попроси своїми словами, що хочеш почути, і Жужик сам обере пісні, знайде їх у YouTube Music та ввімкне в
+  застосунку YouTube на телевізорі (твій обліковий запис). Далі добирає схоже, без годинних міксів. Поки грає,
+  вуха на ПК чекають лише на його ім'я: «Жужику, далі», «пауза», «стоп» або будь-яке прохання; на час розмови пісня
+  стає на паузу. Пам'ятає, що пропустили й що дослухали (`data/music`). Потрібен застосунок 2.3.0.
+  Music: ask in your own words; he picks the songs, finds them in YouTube Music and plays them in the TV's YouTube
+  app. Meanwhile the PC ears wait only for his name, and the song pauses while you talk. Needs the app 2.3.0.
 
 ## [2.2.0] - 2026-12-20
 

@@ -3,7 +3,7 @@ import { ZhuzhykHead } from './avatar/head.js';
 import { FaceController, GESTURE_NAMES } from './animation/controller.js';
 import { LipSync } from './animation/lipsync.js';
 import { Stage } from './animation/stage.js';
-import { Director, ALL_ACTS, groove, randomEntrance } from './animation/acts.js';
+import { Director, ALL_ACTS, randomEntrance } from './animation/acts.js';
 import { Effects } from './avatar/effects.js';
 import { EMOTION_NAMES } from './expressions/presets.js';
 import { ZhuzhykClient } from './network/client.js';
@@ -11,6 +11,7 @@ import { World } from './world.js';
 import { createAlarm } from './alarm.js';
 import { createTimeSync } from './time/sync.js';
 import { setTimeZone, setDateLanguage } from './time/kyiv.js';
+import { createMusic } from './music.js';
 import * as native from './native/bridge.js';
 
 // ---------------------------------------------------------------- config & quality
@@ -117,6 +118,10 @@ let alarm = null;            // the alarm clock (alarm.js), made once the wall c
 
 // Listening modes: 'push' (OK / the remote's voice key), 'follow' (a short window right after ZHUZHYK asked a
 // question), 'wake' (asleep: the PC mic waits for any voice). follow/wake need the PC speech recognizer.
+// asleep he wakes up only when called by name: the family may go on talking in the room
+// his name wakes him: Жужик, and the ways Whisper mishears it from across the room
+// (Жужік, Жучик, Жужжик, Шушик, «ужику», «з ножику»)
+const CALLED = /(^|[^а-яіїєґ])(жу+[жчш]+[иіеєы]+к|в?ужик|ж?ножику|шу[шж]ик|жуджик)|zhuzh|zhuzhyk/i;
 let listenMode = null;
 let wakeTimer = 0, wakeFails = 0;
 const handsFree = () => (cfg.micMode === 'pc_stt' || native.hasPcMic()) && native.canListenHandsFree() && !cfg.demo;
@@ -207,6 +212,18 @@ alarm = createAlarm({
   morning: () => world.checkMorning(),
   log: (level, msg) => native.log(level, msg),
 });
+// Songs in the TV's YouTube app: his page is hidden then, and works on by timers and events (music.js).
+const music = createMusic({
+  native, called: CALLED,
+  send: (type, payload) => client.send?.(type, payload),
+  say: (text) => say(text, 'uk', 'concerned', 'none'),
+  ask: () => { say('Га?', 'uk', 'curious', 'none'); asked = true; },
+  log: (level, msg) => native.log(level, msg),
+  watch: (now) => watchdog(now),
+  // a question he asked waits for its answer window a moment (startFollow), not forever
+  free: () => state === 'idle' && !voiceBusy() && !listenMode && !command && !cut
+    && !(asked && performance.now() - stateAt < 3000),
+});
 // NTP time from the PC, to a few ms: a time.ping burst on connect and every 10 minutes (time/sync.js).
 const timeSync = createTimeSync(() => client, (level, msg) => native.log(level, msg));
 
@@ -226,6 +243,7 @@ function startListening() {
 
 /** Awake and idle with the PC mic: keep listening for his name (a phrase without it is dropped quietly). */
 setInterval(() => {
+  if (music.on) return;   // the ears wait for his name themselves (ears.py, listen_over_music)
   if (state !== 'idle' || voiceBusy() || listenMode || paused || !greeted || !roomEar() || performance.now() < earRestUntil) return;
   listenMode = 'wake';
   native.listen(lang, 'room');   // the PC mic's room mode: a phrase may pause for a second, as in conversation
@@ -337,16 +355,16 @@ function interrupted(text, utteranceId, speaker) {
   talkUntil = performance.now() + TALK_WINDOW_MS;
   if (c && c.command && c.command !== 'sleep') obey(c.command);   // asked for earlier, and he had already agreed
   setState('idle');
-  if (ytProbe && ytProbe.voice(words, true)) return;
+  if (music.words(words)) return;
   if (HUSH.test(plainWords(words).replace(CALLED, ' ').replace(/\s+/g, ' ').trim())) {
     subtitle(words, 'user'); hideSubtitle(2500); face.gesture('nod');
     return;
   }
-  if (wantsPlayer(words)) { openYtProbe(); return; }
   sendText(words, utteranceId, speaker, c ? c.said : '');
 }
 
 function say(text, language, emotion, gesture) {
+  music.hold();
   resumes = 0;
   speakingId = `u${Date.now()}`;
   talkingSince = performance.now();
@@ -402,9 +420,7 @@ function obey(cmd) {
   // the alarm itself comes as alarm.update (the tag under the clock): here just a happy nod
   else if (cmd === 'set_alarm') { face.gesture('nod'); head.sparkle(0.6); }
   else if (cmd === 'cancel_alarm') face.gesture('nod');
-  else if (cmd === 'play_music') openYtProbe();
-  else if (cmd === 'next_music') { if (ytProbe) ytProbe.next(); else openYtProbe(); }
-  else if (cmd === 'stop_music') { if (ytProbe) ytProbe.close(); face.gesture('nod'); }
+  else if (/_music$/.test(cmd)) music.command(cmd.slice(0, -6));
   else if (cmd === 'install_update') native.installUpdate();   // the system installer asks to confirm
 }
 
@@ -443,18 +459,8 @@ native.on('stt.processing', () => {
   if (listenMode === 'wake') return;   // asleep: nothing on screen until he knows he was called
   subtitle(UK.recognizing, 'hint'); face.gesture('look_up');
 });
-// asleep he wakes up only when called by name: the family may go on talking in the room
-// his name wakes him: Жужик, and the ways Whisper mishears it from across the room
-// (Жужік, Жучик, Жужжик, Шушик, «ужику», «з ножику»)
-const CALLED = /(^|[^а-яіїєґ])(жу+[жчш]+[иіеєы]+к|в?ужик|ж?ножику|шу[шж]ик|жуджик)|zhuzh|zhuzhyk/i;
 // a bare «Дякую.» needs no answer, and Whisper makes it up out of silence: without his name it is not for him
 const THANKS = /^\s*(дякую|дякуємо|спасибі|спасибо|дяка)[\s.,!…]*$/i;
-// «Жужику, музика», «Жужику, ютюб», «увімкни музику»: the whole phrase, so talk about music still goes to him
-const PLAYER = /^(?:(?:у?вімкни|включи|постав|запусти|відкрий|давай) )?(?:музик[ауо]|ють?[юу]б|you ?tube)(?: будь ласка)?$/;
-function wantsPlayer(text) {
-  const words = text.toLowerCase().replace(/[^\p{L}'’]+/gu, ' ').trim();
-  return PLAYER.test(words.replace(CALLED, ' ').replace(/^\s*[ую]?\s+/, '').trim());
-}
 native.on('stt.result', ({ text, utterance_id, speaker, doa, from_tv: fromTv }) => {
   face.voice = 0; face.hearing = false;
   const mode = listenMode;
@@ -467,11 +473,7 @@ native.on('stt.result', ({ text, utterance_id, speaker, doa, from_tv: fromTv }) 
     if (mode === 'wake' && state === 'sleeping') scheduleWake(500);
     return;
   }
-  if (ytProbe && text && ytProbe.voice(text, CALLED.test(text) || mode === 'push')) {
-    if (state === 'listening') setState('idle');
-    if (state === 'sleeping') scheduleWake(500);
-    return;
-  }
+  if (text && music.words(text)) { if (state === 'listening') setState('idle'); return; }
   if (mode === 'wake' && state === 'sleeping') {
     if (!CALLED.test(text)) { native.log('info', `asleep: heard talk, not his name: «${text.slice(0, 80)}»${from}`); scheduleWake(500); return; }
     wakeUp();
@@ -483,11 +485,6 @@ native.on('stt.result', ({ text, utterance_id, speaker, doa, from_tv: fromTv }) 
       native.log('info', `heard talk, not for him: «${text.slice(0, 80)}»${from}`);
       return;
     }
-  }
-  if (wantsPlayer(text)) {
-    if (state === 'listening') setState('idle');
-    openYtProbe();   // does nothing when it is open already
-    return;
   }
   if (text && from) native.log('info', `heard${from}: «${text.slice(0, 80)}»`);
   if (text) sendText(text, utterance_id || null, (speaker && speaker.name) || null);
@@ -527,7 +524,6 @@ native.on('lifecycle', ({ state: s }) => {
   const wasPaused = paused;
   paused = s === 'pause';
   if (paused) {
-    if (ytProbe) ytProbe.close();
     afterInstallPause();
     if (listenMode) native.cancelPcListening();
     listenMode = null; clearTimeout(wakeTimer); return;
@@ -709,6 +705,7 @@ function makeClient() {
       // the PC mic speaks through this server: without it no stt.end will come, so stop waiting for one
       // (the server says mic.status again once both are back)
       pcMicStatus({ pc: false });
+      if (music.on) music.end(true);   // the queue was there
       // the status pill says it; ZHUZHYK himself just looks worried for a moment and lives on
       if (state === 'thinking') { setState('idle'); subtitle(UK.offline, 'hint', 6000); }
       if (state === 'idle') face.setEmotion('concerned', 3);
@@ -735,6 +732,10 @@ function makeClient() {
     if (was === 'wake' && state === 'sleeping') scheduleWake(500);
   };
   c.on('mic.status', pcMicStatus);
+  c.on('music.play', (p) => { if (listenMode === 'wake') listenMode = null; music.play(p); });
+  c.on('music.key', (p) => music.key(p));
+  c.on('music.check', () => music.check());
+  c.on('music.end', (p) => music.end(p.front));
   c.on('mic.event', ({ type, payload }) => native.inject(type, payload));
   c.on('error', (p) => {
     native.log('warn', `server error ${p.code}`);
@@ -765,7 +766,7 @@ function notQuiet() {
   if (listenMode && listenMode !== 'wake') return 'listening';
   if (performance.now() < talkUntil) return 'a conversation';
   if (dlgOpen || installing) return 'the update dialog';
-  if (ytProbe) return 'music';
+  if (music.on) return 'music';
   if (alarm.state().ringing) return 'the alarm';
   if (stage.busy) return 'an act';
   return '';
@@ -802,7 +803,8 @@ function announce(a, since) {
 
 function deliver(r) {
   lang = r.language || lang;
-  command = r.command && r.command !== 'none' ? r.command : null;
+  const promised = command && command !== 'sleep' ? command : null;   // a second phrase cut his answer: what he promised in it still counts
+  command = r.command && r.command !== 'none' ? r.command : promised;
   asked = !command && /\?[\s»"')]*$/.test(r.text || '');
   say(r.text, r.language, r.emotion, r.gesture);
   director.reply(r.effect, r.emotion);
@@ -940,22 +942,6 @@ setTimeout(() => {
   stage.run(randomEntrance(director.c), quietStart ? () => { greeted = true; greetPending = false; } : greet);
   setTimeout(() => effects.prepare(), 9000);   // the Matrix glyphs, built in a quiet moment
 }, 500);
-
-// ---------------------------------------------------------------- trial: YouTube inside his page (ytprobe.js)
-let ytProbe = null;
-async function openYtProbe() {
-  if (ytProbe) return;
-  try {
-    const { startProbe } = await import('./ytprobe.js');
-    if (ytProbe || paused) return;
-    ytProbe = startProbe({
-      log: native.log, info: native.deviceInfo(), fps: () => lastFps, quality: () => quality.name,
-      state: () => state, awake: () => { if (state !== 'sleeping') director.reset(); },
-      dance: (o) => { if (state === 'idle' && director.live && greeted && !stage.busy) stage.run(groove(director.c, o)); }, onClose: () => { ytProbe = null; },
-    });
-  } catch (e) { native.log('warn', `ytprobe: ${e.message}`); }
-}
-if (!native.isNative && new URLSearchParams(location.search).has('ytprobe')) setTimeout(openYtProbe, 3000);
 
 // ---------------------------------------------------------------- debug panel (expression lab)
 if (cfg.debug) {
