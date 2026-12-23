@@ -80,6 +80,26 @@ def test_what_he_learned_survives_a_restart_and_a_broken_file_does_not_matter(tm
     assert Barge(tmp_path / "echo.json").gains is None
 
 
+def test_a_room_unlike_the_first_guess_is_learned_too():
+    b = Barge(None)
+    for s in range(2):
+        v = talk(8, 40 + s)
+        f = np.fft.rfft(v)   # a TV that is all treble, a long echo
+        hz = np.arange(len(f)) * SR / len(v)
+        mic = room(np.fft.irfft(f * np.clip((hz / 1500) ** 2, 0.01, 4), len(v)), seed=5, delay=0.6)
+        play(b, v, mic)
+        b.active = True
+        b.learn(*b.stop())
+    assert b.phrases == 2
+
+
+def test_a_phrase_he_never_said_teaches_nothing():
+    b = Barge(None)
+    play(b, talk(8, 50), room(talk(8, 51)))
+    b.learn(*b.stop())
+    assert b.gains is None
+
+
 def test_nothing_happens_without_a_copy_of_his_voice():
     b = Barge(None)
     assert not b.start() and not b.feed(np.full(320, 9000, dtype=np.int16)) and b.stop() is None

@@ -33,6 +33,7 @@ OFFSETS = (-20, 90)                      # where the voice may start, hops after
 ALIGN_FIRST = 80                         # hops heard before the first alignment
 ALIGN_EVERY = 25
 MIN_CORR = 0.6
+MIN_ROUGH = 0.35                         # with the crude first guess: worth fitting
 LEARN_MIN = 250                          # hops: shorter phrases teach nothing
 MIN_RMS = 120.0                          # quieter than this is never an interruption
 _WIN = np.hanning(N).astype(np.float32)
@@ -177,11 +178,23 @@ class Barge:
 
     def learn(self, mic: np.ndarray, ref: np.ndarray) -> None:
         g0 = self.gains if self.gains is not None else default_gains()
-        at, corr = best_offset(mic, lambda o: np.einsum("tbk,bk->tb", tail(ref, 0, len(mic), o), g0), *OFFSETS)
+        rough = 0.0
+        for _ in range(3):   # the first guess of the room is crude: fit it, then look for the offset again with that
+            at, corr = best_offset(mic, lambda o: np.einsum("tbk,bk->tb", tail(ref, 0, len(mic), o), g0), *OFFSETS)
+            rough = rough or corr
+            if corr >= MIN_CORR or corr < MIN_ROUGH:
+                break
+            g0 = fit(tail(ref, 0, len(mic), at), mic)
         if corr < MIN_CORR:
-            log.info("this phrase teaches nothing (match %.2f)", corr)
+            log.info("this phrase teaches nothing (match %.2f, then %.2f at offset %d)", rough, corr, at)
             return
         a = tail(ref, 0, len(mic), at)
+        half = len(mic) // 2   # learned from one half, does it foretell the other? (a fit alone matches anything)
+        g = fit(a[:half], mic[:half])
+        _, ahead = best_offset(mic[half:], lambda o: np.einsum("tbk,bk->tb", tail(ref, half, len(mic), o), g), at, at)
+        if ahead < MIN_CORR:
+            log.info("this phrase teaches nothing (match %.2f, %.2f ahead)", corr, ahead)
+            return
         keep = np.ones(len(mic), dtype=bool)
         for _ in range(2):   # the second time without the moments that were not him
             g = fit(a[keep], mic[keep])
