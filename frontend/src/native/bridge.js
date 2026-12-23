@@ -84,6 +84,11 @@ export function speak(text, lang, id) {
   speechSynthesis.speak(u);
 }
 
+/** His voice begins / ends on the TV: the PC mic listens for somebody interrupting him (stt.barge).
+ *  strict: he was cut short by a noise a moment ago, so it takes a clearer voice now. */
+export function voiceStarted(strict) { if (pcMic) pcMic.send('mic.speaking', { strict: !!strict }); }
+export function voiceEnded() { if (pcMic) pcMic.send('mic.spoken'); }
+
 export function stopSpeaking() {
   if (N) N.stopSpeaking();
   else if ('speechSynthesis' in window) speechSynthesis.cancel();
@@ -139,6 +144,16 @@ export function setVolume(level) {
   if (N && N.setVolume) N.setVolume(Math.max(0, Math.round(+level || 0)));
   else log('info', `setVolume(${level}) (no TV app)`);
 }
+
+// ---------- songs in the TV's own YouTube app (MusicRemote.kt, app 2.3.0+)
+export function canPlayMusic() { return !!(N && typeof N.playMusic === 'function'); }
+export function playMusic(id) { if (canPlayMusic()) N.playMusic(id); }
+export function musicKey(name) { if (canPlayMusic()) N.musicKey(name); }
+export function musicActive() { try { return canPlayMusic() && !!N.musicActive(); } catch { return false; } }
+// ---------- he dances over YouTube (DanceOverlay.kt). mode: 'dance' | 'listen'; it goes away with the music by itself
+export function dance(mode, festive) { if (N && typeof N.dance === 'function') N.dance(mode, !!festive); }
+export function danceBeat(b) { if (N && typeof N.danceBeat === 'function') N.danceBeat(b.bpm, Math.round(b.age * 1000), !!b.calm); }
+export function endMusic(front) { if (canPlayMusic()) N.endMusic(!!front); }
 
 // ---------- the alarm clock's backup in the TV app (AlarmManager): brings the app forward at the time
 /** tvEpochMs: the alarm instant on the TV's own clock (trusted time − clockOffset()); trustedAt: the alarm's

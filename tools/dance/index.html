@@ -1,0 +1,11 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Жужик: dance frames</title>
+<style>body{background:#456;margin:0}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"/frontend/vendor/three.module.min.js"}}</script>
+<script>
+  // ?plain: the same bee without the Santa hat (season.js looks at the date)
+  if (location.search.includes('plain')) { const D = Date; window.Date = class extends D { constructor(...a) { super(...(a.length ? a : ['2026-06-15T12:00:00'])); } }; }
+  else { const D = Date; window.Date = class extends D { constructor(...a) { super(...(a.length ? a : ['2026-12-25T12:00:00'])); } }; }
+</script>
+<script type="module" src="frames.js"></script>

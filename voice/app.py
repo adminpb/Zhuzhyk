@@ -65,6 +65,8 @@ INITIAL_PROMPT = os.getenv("STT_PROMPT", "").strip() or (f"Жужик, {OWNER_NA
 _PROMPT_ECHOES = {INITIAL_PROMPT.strip(" .,!"), "Жужик", "Вовчик", "Жужик, Вовчик"} | (
     {OWNER_NAME} if OWNER_NAME else set())
 
+DOUBTFUL = -0.5   # Whisper's own average log-probability of the words: below it a word or two are checked again
+
 # Things Whisper "hears" in silence or noise (trained on subtitled video).
 _HALLUCINATIONS = re.compile(
     r"(дякую за перегляд|субтитр|продовження в наступн|підписуйтесь|редактор субтитрів|thanks for watching|"
@@ -175,13 +177,31 @@ class Engine:
         score = scores.get(best, 0.0) if best else 0.0
         return (best if score >= MATCH_THRESHOLD else None), score, scores
 
-    def transcribe(self, audio: np.ndarray, lang: str) -> str:
+    def _read(self, audio: np.ndarray, lang: str, **names: str) -> tuple[str, float, float]:
+        """(text, how sure Whisper is of the words, how sure it is that there are none)."""
         with self.gpu_lock:
-            segments, _ = self.whisper.transcribe(
-                audio, language=lang, beam_size=5, vad_filter=True,
-                condition_on_previous_text=False, initial_prompt=INITIAL_PROMPT, hotwords=HOTWORDS,
-            )
-            text = " ".join(seg.text.strip() for seg in segments).strip()
+            segments, _ = self.whisper.transcribe(audio, language=lang, beam_size=5, vad_filter=True,
+                                                  condition_on_previous_text=False, **names)
+            segments = list(segments)
+        return (" ".join(s.text.strip() for s in segments).strip(), min((s.avg_logprob for s in segments), default=0.0),
+                max((s.no_speech_prob for s in segments), default=0.0))
+
+    def noise(self, audio: np.ndarray, lang: str, text: str, sure: float) -> bool:
+        """A word or two it is not sure of: read again without the names. In noise it then hears nothing or a
+        «Дякую». On this home's recordings calls are never below -0.44, noise never above -0.55."""
+        alone = bool(_names(text))   # nothing but his name: over a song it is "heard" with full confidence
+        if not alone and (sure >= DOUBTFUL or len(re.findall(r"\w+", text)) > 2):
+            return False
+        plain, _, silence = self._read(audio, lang)
+        return not plain or silence > 0.35 or (alone and "ж" not in plain.lower())   # «служику», «з ножику» are calls
+
+    def transcribe(self, audio: np.ndarray, lang: str) -> tuple[str, bool]:
+        """(text, it is most likely noise, unless the voice is a known one)."""
+        text, sure, _ = self._read(audio, lang, initial_prompt=INITIAL_PROMPT, hotwords=HOTWORDS)
+        text = self._clean(text)
+        return text, bool(text) and self.noise(audio, lang, text, sure)
+
+    def _clean(self, text: str) -> str:
         if _HALLUCINATIONS.search(text) or not re.search(r"\w", text):
             return ""
         # a decoder loop ("та, ё, ё, ё, ё…"): better to ask again than to answer nonsense
@@ -322,7 +342,9 @@ async def health():
 
 
 @app.post("/transcribe")
-async def transcribe(request: Request, lang: str = "uk"):
+async def transcribe(request: Request, lang: str = "uk", mode: str = ""):
+    """mode: "" = a phrase said to him: whose voice it is, kept for calibration, may improve the print;
+    "once" = the same, but nothing is kept (music in the background); "glance" = only the words, nothing is kept."""
     body = await request.body()
     if not body:
         raise HTTPException(400, "empty body")
@@ -338,8 +360,8 @@ async def transcribe(request: Request, lang: str = "uk"):
     stt = asyncio.create_task(asyncio.to_thread(engine.transcribe, audio, lang))
     speech = await asyncio.to_thread(engine.speech_only, audio)
     speech_s = len(speech) / SR
-    emb_task = asyncio.create_task(asyncio.to_thread(engine.embed, speech)) if speech_s >= MIN_SPEAKER_SECONDS else None
-    text = await stt
+    emb_task = asyncio.create_task(asyncio.to_thread(engine.embed, speech)) if speech_s >= MIN_SPEAKER_SECONDS and mode != "glance" else None
+    text, noise = await stt
     names = _names(text) if text else []
     if names and (len(names) >= 2 or speech_s < 0.35):
         # the names are boosted in the decoder (prompt, HOTWORDS): on noise Whisper "hears" only them, again and
@@ -352,15 +374,22 @@ async def transcribe(request: Request, lang: str = "uk"):
         emb = await emb_task
         uid = engine.remember(emb, speech_s)
         name, score, scores = engine.identify(emb)
-        if name and text and score >= MATCH_THRESHOLD + ADAPT_MARGIN and speech_s >= GOOD_SAMPLE_SECONDS:
+        if noise and name is None:
+            log.info("dropped, noise that sounded like words (%.2fs speech): %r", speech_s, text)
+            text = ""
+        if not mode and name and text and score >= MATCH_THRESHOLD + ADAPT_MARGIN and speech_s >= GOOD_SAMPLE_SECONDS:
             background(engine.add_samples, name, [emb], note=f"adapted voice '{name}'")
-    log.info("transcribe %.1fs audio (%.1fs speech) in %dms: %d chars, speaker=%s score=%.2f all=%s",
-             duration, speech_s, (time.time() - t0) * 1000, len(text), name, score,
-             {k: round(v, 2) for k, v in scores.items()})
+    elif noise:
+        text = ""
+    if mode != "glance":   # one a second while music plays
+        log.info("transcribe %.1fs audio (%.1fs speech) in %dms: %d chars, speaker=%s score=%.2f all=%s",
+                 duration, speech_s, (time.time() - t0) * 1000, len(text), name, score,
+                 {k: round(v, 2) for k, v in scores.items()})
     best = max(scores, key=scores.get) if scores else None
-    background(engine.keep_clip, body, {
-        "uid": uid, "speech": round(speech_s, 2), "chars": len(text), "name": name,
-        "scores": {k: round(v, 3) for k, v in scores.items()}})
+    if not mode:
+        background(engine.keep_clip, body, {
+            "uid": uid, "speech": round(speech_s, 2), "chars": len(text), "name": name,
+            "scores": {k: round(v, 3) for k, v in scores.items()}})
     return {"text": text, "language": lang, "duration": round(duration, 2), "speech": round(speech_s, 2),
             "utterance_id": uid,
             # best: the closest known voice even below the threshold (the backend uses it for conversation continuity)

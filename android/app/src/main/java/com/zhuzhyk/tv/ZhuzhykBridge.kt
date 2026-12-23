@@ -32,7 +32,7 @@ class ZhuzhykBridge(private val activity: MainActivity) {
 
     @JavascriptInterface
     fun speak(text: String, lang: String, id: String) = activity.runOnUiThread {
-        if (!activity.isPausedNow) {          // no talking from the background
+        if (!activity.isPausedNow || activity.music.on) {   // no talking from the background, except over his music
             activity.recorder.cancelHandsFree()
             activity.tts.speak(text, lang, id)
         }
@@ -56,6 +56,31 @@ class ZhuzhykBridge(private val activity: MainActivity) {
 
     @JavascriptInterface
     fun setVolume(level: Int) = activity.runOnUiThread { activity.setVolume(level) }
+
+    // ---- music in the TV's YouTube app (MusicRemote)
+
+    @JavascriptInterface
+    fun playMusic(videoId: String) = activity.runOnUiThread {
+        if (!activity.music.open(videoId)) activity.emit("music.failed", JSONObject().put("id", videoId))
+    }
+
+    /** "play" or "pause". */
+    @JavascriptInterface
+    fun musicKey(name: String) = activity.runOnUiThread { activity.music.key(name) }
+
+    @JavascriptInterface
+    fun musicActive(): Boolean = activity.music.active()
+
+    /** "dance" or "listen", over YouTube; the overlay goes away when the music ends. */
+    @JavascriptInterface
+    fun dance(mode: String, festive: Boolean) = activity.runOnUiThread { activity.music.dance(mode, festive) }
+
+    /** The song's tempo, and how long ago its last beat was. */
+    @JavascriptInterface
+    fun danceBeat(bpm: Double, ageMs: Int, calm: Boolean) = activity.runOnUiThread { activity.music.beat(bpm, ageMs, calm) }
+
+    @JavascriptInterface
+    fun endMusic(front: Boolean) = activity.runOnUiThread { activity.endMusic(front) }
 
     /** The alarm clock's backup: tvEpochMs on the TV's own clock (JS numbers arrive as Double). */
     @JavascriptInterface

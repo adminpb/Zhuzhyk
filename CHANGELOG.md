@@ -9,12 +9,35 @@ All notable changes to Zhuzhyk are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-23
+
 ### Added / Додано
 
-- 📺 Проба YouTube: «Жужику, пробний плеєр» вмикає 6 треків у телевізорі Жужика, а він танцює поруч. Пише в лог
-  бекенду старт, кадри/с і чи чує він своє ім'я крізь музику. Ще не функція: релізу з нею немає.
-  A YouTube trial: he plays six tracks on his own TV set and dances beside it, measuring start time, fps and
-  whether he hears his name over the music. Not a feature yet.
+- ✋ Проба, вимкнена (`EARS_BARGE_DB=99` лише вчиться й пише в лог; менше число вмикає): перебити Жужика голосом. Поки він говорить, вуха на ПК слухають, чи не заговорив хтось поверх нього. Тоді
+  він одразу замовкає і слухає, ім'я не потрібне. Якщо то був шум, доказує речення. Його голос вуха впізнають за
+  копією, яку дає сервер; перші фрази лише вчать їх, як він звучить у кімнаті. `EARS_BARGE`, `EARS_BARGE_DB`.
+  A trial, off by default: he can be interrupted by voice (PC ears only): he goes quiet at once and listens; after a mere noise he finishes
+  the sentence. The first phrases only teach the ears how he sounds in the room.
+- 🔄 Сторінка оновлюється сама: коли на ПК з'являється новіша, Жужик перезавантажує її в тиху хвилину й не вітається
+  вдруге. Перезапускати застосунок не треба. Сторінка, що не запустилася, щохвилини пробує знову.
+  The page reloads itself at a quiet moment when the PC has a newer one, without greeting again.
+- 🎵 Музика: попроси своїми словами, що хочеш почути, і Жужик сам обере пісні, знайде їх у YouTube Music та ввімкне в
+  застосунку YouTube на телевізорі (твій обліковий запис). Далі добирає схоже, без годинних міксів. Поки грає,
+  вуха на ПК чекають лише на його ім'я: «Жужику, далі», «пауза», «стоп» або будь-яке прохання; на час розмови пісня
+  стає на паузу. Пам'ятає, що пропустили й що дослухали (`data/music`). Потрібен застосунок 2.3.0.
+  Music: ask in your own words; he picks the songs, finds them in YouTube Music and plays them in the TV's YouTube
+  app. Meanwhile the PC ears wait only for his name, and the song pauses while you talk. Needs the app 2.3.0.
+- 🕺 Поки грає музика, Жужик танцює в кутку поверх YouTube, у такт пісні: ритм ловить мікрофон на ПК. Під бадьорі пісні
+  підстрибує й крутиться, під спокійні погойдується, а коли його кличуть, завмирає і слухає. Телевізору треба один раз
+  дозволити малювати поверх інших застосунків (`adb shell appops set com.zhuzhyk.tv SYSTEM_ALERT_WINDOW allow`).
+  He dances in the corner over YouTube, to the beat the PC microphone hears. Needs one permission, set once with adb.
+
+### Fixed / Виправлено
+
+- Шум у кімнаті більше не «кличе» Жужика: коротку непевну фразу незнайомим голосом розпізнавання перечитує без підказки
+  його імені. Room noise no longer calls him by name.
+- Після глибокого сну телевізора сторінка сама помічає мертве з'єднання й відкриває нове, замість довіку «думати».
+  After the TV's deep sleep the page notices a dead connection and opens a new one.
 
 ## [2.2.0] - 2026-12-20
 
@@ -148,7 +171,8 @@ All notable changes to Zhuzhyk are documented here. The format follows
 - 🏷️ Версія в кутку екрана (`v.1.0.0`), єдине джерело версії - файл `VERSION`.
   The version in the screen corner (`v.1.0.0`), one source of truth - the `VERSION` file.
 
-[Unreleased]: https://github.com/adminpb/Zhuzhyk/compare/v2.2.0...HEAD
+[Unreleased]: https://github.com/adminpb/Zhuzhyk/compare/v2.3.0...HEAD
+[2.3.0]: https://github.com/adminpb/Zhuzhyk/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/adminpb/Zhuzhyk/compare/v2.1.1...v2.2.0
 [2.1.1]: https://github.com/adminpb/Zhuzhyk/compare/v2.1.0...v2.1.1
 [2.1.0]: https://github.com/adminpb/Zhuzhyk/compare/v2.0.2...v2.1.0

@@ -40,6 +40,10 @@ android {
     }
 
     buildTypes {
+        debug {
+            // -Ptrial: a second app next to the released one (its signature differs, so it cannot replace it)
+            if (project.hasProperty("trial")) applicationIdSuffix = ".trial"
+        }
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")

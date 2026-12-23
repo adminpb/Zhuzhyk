@@ -75,6 +75,11 @@ class Command(str, Enum):
     play = "play"                    # antics allowed again
     set_alarm = "set_alarm"          # wake someone at alarm_time (home time, TIMEZONE), saying alarm_message
     cancel_alarm = "cancel_alarm"    # switch the alarm off
+    play_music = "play_music"        # the songs he prepared with find_music (app/music.py)
+    next_music = "next_music"
+    pause_music = "pause_music"
+    resume_music = "resume_music"
+    stop_music = "stop_music"
 
 
 class Effect(str, Enum):

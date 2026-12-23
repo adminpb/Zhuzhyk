@@ -3,7 +3,7 @@ import { ZhuzhykHead } from './avatar/head.js';
 import { FaceController, GESTURE_NAMES } from './animation/controller.js';
 import { LipSync } from './animation/lipsync.js';
 import { Stage } from './animation/stage.js';
-import { Director, ALL_ACTS, groove, randomEntrance } from './animation/acts.js';
+import { Director, ALL_ACTS, randomEntrance } from './animation/acts.js';
 import { Effects } from './avatar/effects.js';
 import { EMOTION_NAMES } from './expressions/presets.js';
 import { ZhuzhykClient } from './network/client.js';
@@ -11,6 +11,7 @@ import { World } from './world.js';
 import { createAlarm } from './alarm.js';
 import { createTimeSync } from './time/sync.js';
 import { setTimeZone, setDateLanguage } from './time/kyiv.js';
+import { createMusic } from './music.js';
 import * as native from './native/bridge.js';
 
 // ---------------------------------------------------------------- config & quality
@@ -117,6 +118,10 @@ let alarm = null;            // the alarm clock (alarm.js), made once the wall c
 
 // Listening modes: 'push' (OK / the remote's voice key), 'follow' (a short window right after ZHUZHYK asked a
 // question), 'wake' (asleep: the PC mic waits for any voice). follow/wake need the PC speech recognizer.
+// asleep he wakes up only when called by name: the family may go on talking in the room
+// his name wakes him: Жужик, and the ways Whisper mishears it from across the room
+// (Жужік, Жучик, Жужжик, Шушик, «ужику», «з ножику»)
+const CALLED = /(^|[^а-яіїєґ])(жу+[жчш]+[иіеєы]+к|в?ужик|ж?ножику|шу[шж]ик|жуджик)|zhuzh|zhuzhyk/i;
 let listenMode = null;
 let wakeTimer = 0, wakeFails = 0;
 const handsFree = () => (cfg.micMode === 'pc_stt' || native.hasPcMic()) && native.canListenHandsFree() && !cfg.demo;
@@ -207,13 +212,25 @@ alarm = createAlarm({
   morning: () => world.checkMorning(),
   log: (level, msg) => native.log(level, msg),
 });
+// Songs in the TV's YouTube app: his page is hidden then, and works on by timers and events (music.js).
+const music = createMusic({
+  native, called: CALLED,
+  send: (type, payload) => client.send?.(type, payload),
+  say: (text) => say(text, 'uk', 'concerned', 'none'),
+  ask: () => { say('Га?', 'uk', 'curious', 'none'); asked = true; },
+  log: (level, msg) => native.log(level, msg),
+  watch: (now) => watchdog(now),
+  // a question he asked waits for its answer window a moment (startFollow), not forever
+  free: () => state === 'idle' && !voiceBusy() && !listenMode && !command && !cut
+    && !(asked && performance.now() - stateAt < 3000),
+});
 // NTP time from the PC, to a few ms: a time.ping burst on connect and every 10 minutes (time/sync.js).
 const timeSync = createTimeSync(() => client, (level, msg) => native.log(level, msg));
 
 function startListening() {
   touch(true);
   if ((cfg.micMode === 'off' && !native.hasPcMic()) || !native.canListen()) { subtitle(UK.noMic, 'hint', 4000); return; }
-  clearTimeout(speakFallback); speakingId = null;   // a late TTS start must not flip him to "speaking"
+  clearTimeout(speakFallback); speakingId = null; cut = null;   // a late TTS start must not flip him to "speaking"
   native.stopSpeaking();
   lips.stop();
   setState('listening');
@@ -226,6 +243,7 @@ function startListening() {
 
 /** Awake and idle with the PC mic: keep listening for his name (a phrase without it is dropped quietly). */
 setInterval(() => {
+  if (music.on) return;   // the ears wait for his name themselves (ears.py, listen_over_music)
   if (state !== 'idle' || voiceBusy() || listenMode || paused || !greeted || !roomEar() || performance.now() < earRestUntil) return;
   listenMode = 'wake';
   native.listen(lang, 'room');   // the PC mic's room mode: a phrase may pause for a second, as in conversation
@@ -239,13 +257,14 @@ function startFollow() {
   native.listen(lang, 'follow');
 }
 
-function sendText(text, utteranceId = null, speaker = null) {
+function sendText(text, utteranceId = null, speaker = null, heardOfMe = '') {
   if (!text) return;
   touch(true);
   pendingReply = null;   // the new words replace an answer nobody heard
   subtitle(speaker ? `${speaker}: ${text}` : text, 'user');
   if (!client.connected) { setState('idle'); face.setEmotion('concerned', 3); subtitle(UK.offline, 'hint', 5000); return; }
-  client.sendText(text, { utterance_id: utteranceId, woke_after_min: wokeAfterMin > 0.5 ? Math.round(wokeAfterMin) : 0 });
+  client.sendText(text, { utterance_id: utteranceId, woke_after_min: wokeAfterMin > 0.5 ? Math.round(wokeAfterMin) : 0,
+    interrupted: heardOfMe.slice(-200) });
   wokeAfterMin = 0;
   setState('thinking');
   face.gesture('look_up');
@@ -273,7 +292,80 @@ function ownEcho(text) {
   return w.length > 0 && w.filter((x) => lastSaid.words.has(x)).length / w.length >= 0.6;
 }
 
+// Interrupted (the PC mic hears a voice over his own, ears/barge.py): he goes quiet at once and listens. What was
+// said and what is left, until the phrase is recognized: a noise instead of words, and he finishes his thought.
+let cut = null;              // { said, rest, language, command, asked, tries }
+let resumes = 0;             // how many times this answer was picked up again
+const HUSH = /^(?:(?:стоп|досить|тихо|тихіше|цить|годі|замовкни|помовч|мовчи|зачекай|чекай|хвилинку|все|усе|ша) ?)+$/;
+const plainWords = (t) => t.toLowerCase().replace(/[^\p{L}'’]+/gu, ' ').trim();
+
+native.on('stt.barge', () => {
+  if (state === 'idle' && performance.now() - lastSaid.at < 1500) {   // just as he finished: simply listen
+    listenMode = 'barge'; asked = false;
+    setState('listening'); subtitle(UK.listening, 'hint');
+    return;
+  }
+  if (state !== 'speaking') { native.cancelPcListening(); return; }
+  const i = Math.floor(lips.progress() * spokenText.length);
+  let from = 0;   // the start of the sentence he was in
+  for (const m of spokenText.matchAll(/[.!?…]+[\s»"')]+/g)) if (m.index + m[0].length <= i) from = m.index + m[0].length;
+  cut = { said: spokenText.slice(0, i), rest: spokenText.slice(from), language: lang, command, asked };
+  native.log('info', `interrupted at ${i}/${spokenText.length}`);
+  clearTimeout(speakFallback); speakingId = null; talkingSince = 0; command = null; asked = false;
+  lastSaid.at = performance.now();
+  native.stopSpeaking();
+  lips.stop(); face.mouth = null;
+  listenMode = 'barge';
+  setState('listening');
+  face.gesture('look_up');
+  subtitle(UK.listening, 'hint');
+  touch();
+});
+
+/** The words of an interrupting phrase, without the ones of his own that the mic caught before he went quiet. */
+function withoutEcho(text) {
+  const parts = text.split(/\s+/);
+  let n = 0;
+  while (n < parts.length && n < 5 && !CALLED.test(parts[n]) && wordsOf(parts[n]).every((w) => lastSaid.words.has(w))) n++;
+  return parts.slice(n).join(' ');
+}
+
+/** It was a noise or his own echo: he goes on from the sentence he was in. */
+function resumeSpeech() {
+  const c = cut;
+  cut = null;
+  listenMode = null;
+  setState('idle');
+  if (!c || resumes >= 2 || !c.rest.trim()) {   // a noisy moment: enough of trying
+    hideSubtitle(1500);
+    if (c && c.command) obey(c.command);
+    return;
+  }
+  command = c.command; asked = c.asked;
+  const n = resumes + 1;
+  say(c.rest, c.language, null, null);
+  resumes = n;
+}
+
+/** What the person said when they interrupted him. */
+function interrupted(text, utteranceId, speaker) {
+  const c = cut, words = withoutEcho(text);
+  if (!words) { native.log('info', 'interrupted by nothing: he goes on'); resumeSpeech(); return; }
+  cut = null;
+  talkUntil = performance.now() + TALK_WINDOW_MS;
+  if (c && c.command && c.command !== 'sleep') obey(c.command);   // asked for earlier, and he had already agreed
+  setState('idle');
+  if (music.words(words)) return;
+  if (HUSH.test(plainWords(words).replace(CALLED, ' ').replace(/\s+/g, ' ').trim())) {
+    subtitle(words, 'user'); hideSubtitle(2500); face.gesture('nod');
+    return;
+  }
+  sendText(words, utteranceId, speaker, c ? c.said : '');
+}
+
 function say(text, language, emotion, gesture) {
+  music.hold();
+  resumes = 0;
   speakingId = `u${Date.now()}`;
   talkingSince = performance.now();
   lastSaid = { words: new Set(wordsOf(text)), at: performance.now() };
@@ -283,11 +375,11 @@ function say(text, language, emotion, gesture) {
   subtitle(text, 'zhuzhyk');
   spokenText = speakable(text, language || lang);
   lips.stop();   // letter timings of the new phrase may come before it starts
-  native.speak(spokenText, language || lang, speakingId);
   // If the engine never reports a start (no voice at all), animate from an estimate.
   // His own voice is generated on the PC first: give it a little longer than the TV's built-in one.
   clearTimeout(speakFallback);
   speakFallback = setTimeout(speakSilently, native.isNative ? 4500 : 1500);
+  native.speak(spokenText, language || lang, speakingId);   // last: a refusal may come back at once
 }
 
 /** No voice reported: subtitles and an estimated mouth, so he still "talks". */
@@ -302,6 +394,7 @@ function speakSilently() {
 
 function finishSpeaking() {
   clearTimeout(speakFallback);
+  native.voiceEnded();
   talkingSince = 0;
   lastSaid.at = performance.now();
   earRestUntil = Math.max(earRestUntil, performance.now() + 900);   // the speaker's tail and the room's echo
@@ -327,13 +420,15 @@ function obey(cmd) {
   // the alarm itself comes as alarm.update (the tag under the clock): here just a happy nod
   else if (cmd === 'set_alarm') { face.gesture('nod'); head.sparkle(0.6); }
   else if (cmd === 'cancel_alarm') face.gesture('nod');
+  else if (/_music$/.test(cmd)) music.command(cmd.slice(0, -6));
   else if (cmd === 'install_update') native.installUpdate();   // the system installer asks to confirm
 }
 
 // native / browser speech events
-native.on('tts.start', ({ id }) => {
+native.on('tts.start', ({ id, cloud }) => {
   if (id !== speakingId || state === 'listening') return;
   clearTimeout(speakFallback);
+  if (cloud) native.voiceStarted(resumes > 0);   // the PC has a copy of this voice: he can be interrupted
   setState('speaking');
   lips.start(spokenText);
 });
@@ -364,10 +459,6 @@ native.on('stt.processing', () => {
   if (listenMode === 'wake') return;   // asleep: nothing on screen until he knows he was called
   subtitle(UK.recognizing, 'hint'); face.gesture('look_up');
 });
-// asleep he wakes up only when called by name: the family may go on talking in the room
-// his name wakes him: Жужик, and the ways Whisper mishears it from across the room
-// (Жужік, Жучик, Жужжик, Шушик, «ужику», «з ножику»)
-const CALLED = /(^|[^а-яіїєґ])(жу+[жчш]+[иіеєы]+к|в?ужик|ж?ножику|шу[шж]ик|жуджик)|zhuzh|zhuzhyk/i;
 // a bare «Дякую.» needs no answer, and Whisper makes it up out of silence: without his name it is not for him
 const THANKS = /^\s*(дякую|дякуємо|спасибі|спасибо|дяка)[\s.,!…]*$/i;
 native.on('stt.result', ({ text, utterance_id, speaker, doa, from_tv: fromTv }) => {
@@ -375,17 +466,14 @@ native.on('stt.result', ({ text, utterance_id, speaker, doa, from_tv: fromTv }) 
   const mode = listenMode;
   listenMode = null;
   text = (text || '').trim();
+  if (mode === 'barge') { interrupted(text, utterance_id || null, (speaker && speaker.name) || null); return; }
   const from = Number.isInteger(doa) ? ` [${doa}°${fromTv ? ', TV side' : ''}]` : '';   // the PC mic's direction
   if (text && ownEcho(text)) {   // his own voice came back through the mic
     native.log('info', `heard my own voice: «${text.slice(0, 60)}»`);
     if (mode === 'wake' && state === 'sleeping') scheduleWake(500);
     return;
   }
-  if (ytProbe && text && ytProbe.voice(text, CALLED.test(text) || mode === 'push')) {
-    if (state === 'listening') setState('idle');
-    if (state === 'sleeping') scheduleWake(500);
-    return;
-  }
+  if (text && music.words(text)) { if (state === 'listening') setState('idle'); return; }
   if (mode === 'wake' && state === 'sleeping') {
     if (!CALLED.test(text)) { native.log('info', `asleep: heard talk, not his name: «${text.slice(0, 80)}»${from}`); scheduleWake(500); return; }
     wakeUp();
@@ -398,11 +486,6 @@ native.on('stt.result', ({ text, utterance_id, speaker, doa, from_tv: fromTv }) 
       return;
     }
   }
-  if (!ytProbe && /(пробн|тестов)\S* пле[єе]р/i.test(text)) {
-    if (state === 'listening') setState('idle');
-    openYtProbe();
-    return;
-  }
   if (text && from) native.log('info', `heard${from}: «${text.slice(0, 80)}»`);
   if (text) sendText(text, utterance_id || null, (speaker && speaker.name) || null);
 });
@@ -411,6 +494,7 @@ native.on('stt.error', ({ code, message }) => {
   native.log('warn', `stt error ${code} ${message} (${listenMode})`);
   const mode = listenMode;
   listenMode = null;
+  if (mode === 'barge' && (code === 6 || code === 7)) { resumeSpeech(); return; }
   if (mode === 'wake') {
     if (state === 'sleeping') scheduleWake(code === 7 ? 500 : Math.min(60000, 3000 * 2 ** wakeFails++));
     else if (code !== 7) earRestUntil = performance.now() + Math.min(60000, 3000 * 2 ** wakeFails++);
@@ -440,7 +524,6 @@ native.on('lifecycle', ({ state: s }) => {
   const wasPaused = paused;
   paused = s === 'pause';
   if (paused) {
-    if (ytProbe) ytProbe.close();
     afterInstallPause();
     if (listenMode) native.cancelPcListening();
     listenMode = null; clearTimeout(wakeTimer); return;
@@ -622,6 +705,7 @@ function makeClient() {
       // the PC mic speaks through this server: without it no stt.end will come, so stop waiting for one
       // (the server says mic.status again once both are back)
       pcMicStatus({ pc: false });
+      if (music.on) music.end(true);   // the queue was there
       // the status pill says it; ZHUZHYK himself just looks worried for a moment and lives on
       if (state === 'thinking') { setState('idle'); subtitle(UK.offline, 'hint', 6000); }
       if (state === 'idle') face.setEmotion('concerned', 3);
@@ -632,7 +716,8 @@ function makeClient() {
     if (state === 'listening') { pendingReply = r; return; }   // never speak into an open mic
     deliver(r);
   });
-  c.on('session.ready', (p) => { setTimeZone(p.tz); setDateLanguage(p.default_language); });   // home zone & date language
+  c.on('page.version', (p) => pageVersion(p.page));
+  c.on('session.ready', (p) => { pageVersion(p.page); setTimeZone(p.tz); setDateLanguage(p.default_language); });   // home zone & date language
   c.on('weather.update', (w) => world.onWeather(w));
   c.on('alarm.update', (a) => alarm.onUpdate(a));
   c.on('announce', (a) => announce(a, performance.now()));   // Home Assistant asks him to say something
@@ -647,6 +732,10 @@ function makeClient() {
     if (was === 'wake' && state === 'sleeping') scheduleWake(500);
   };
   c.on('mic.status', pcMicStatus);
+  c.on('music.play', (p) => { if (listenMode === 'wake') listenMode = null; music.play(p); });
+  c.on('music.key', (p) => music.key(p));
+  c.on('music.check', () => music.check());
+  c.on('music.end', (p) => music.end(p.front));
   c.on('mic.event', ({ type, payload }) => native.inject(type, payload));
   c.on('error', (p) => {
     native.log('warn', `server error ${p.code}`);
@@ -656,6 +745,48 @@ function makeClient() {
   return c;
 }
 let client = makeClient();
+
+// The PC has a newer page (backend/app/page.py): reload it at a quiet moment, without greeting again.
+let myPage = '';
+let reloadTimer = 0;
+const QUIET_KEY = 'zhuzhyk.quietReload';
+function pageVersion(v) {
+  if (!v || (native.isNative && location.host === 'appassets.androidplatform.net')) return;   // the app's own copy
+  clearTimeout(reloadTimer);
+  if (!myPage) myPage = v;
+  if (v !== myPage) reloadWhenQuiet();
+}
+let reloadWaits = '';
+/** What a reload would spoil right now; '' = nothing. */
+function notQuiet() {
+  if (state !== 'idle') return state;
+  if (!greeted) return 'not greeted yet';
+  if (paused) return 'paused';
+  if (voiceBusy() || command || cut) return 'talking';
+  if (listenMode && listenMode !== 'wake') return 'listening';
+  if (performance.now() < talkUntil) return 'a conversation';
+  if (dlgOpen || installing) return 'the update dialog';
+  if (music.on) return 'music';
+  if (alarm.state().ringing) return 'the alarm';
+  if (stage.busy) return 'an act';
+  return '';
+}
+function reloadWhenQuiet() {
+  const why = notQuiet();
+  if (why) {
+    if (why !== reloadWaits) native.log('info', `a new page waits: ${why}`);
+    reloadWaits = why;
+    reloadTimer = setTimeout(reloadWhenQuiet, 5000);
+    return;
+  }
+  native.log('info', 'a new page: reloading');
+  fetch('index.html', { cache: 'no-store' }).then((r) => {
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    if (listenMode) native.cancelPcListening();
+    try { sessionStorage.setItem(QUIET_KEY, '1'); } catch {}
+    location.reload();
+  }).catch(() => { reloadTimer = setTimeout(reloadWhenQuiet, 30000); });
+}
 
 /** A word from the house (POST /api/announce): wakes him quietly; waits while he listens, thinks or talks (up to a minute). */
 function announce(a, since) {
@@ -672,7 +803,8 @@ function announce(a, since) {
 
 function deliver(r) {
   lang = r.language || lang;
-  command = r.command && r.command !== 'none' ? r.command : null;
+  const promised = command && command !== 'sleep' ? command : null;   // a second phrase cut his answer: what he promised in it still counts
+  command = r.command && r.command !== 'none' ? r.command : promised;
   asked = !command && /\?[\s»"')]*$/.test(r.text || '');
   say(r.text, r.language, r.emotion, r.gesture);
   director.reply(r.effect, r.emotion);
@@ -802,28 +934,14 @@ function greet() {
   if (cfg.token) say(justUpdated ? `Ура! Я оновився до версії ${justUpdated}!` : UK.hello, 'uk', 'happy', 'none');
   else subtitle(UK.unauthorized, 'hint');
 }
+let quietStart = false;   // the page reloaded itself: he comes back without a word
+try { quietStart = sessionStorage.getItem(QUIET_KEY) === '1' && !justUpdated; sessionStorage.removeItem(QUIET_KEY); } catch {}
 setTimeout(() => {
   director.live = true;
   if (greeted) return;
-  stage.run(randomEntrance(director.c), greet);
+  stage.run(randomEntrance(director.c), quietStart ? () => { greeted = true; greetPending = false; } : greet);
   setTimeout(() => effects.prepare(), 9000);   // the Matrix glyphs, built in a quiet moment
 }, 500);
-
-// ---------------------------------------------------------------- trial: YouTube inside his page (ytprobe.js)
-let ytProbe = null;
-async function openYtProbe() {
-  if (ytProbe) return;
-  try {
-    const { startProbe } = await import('./ytprobe.js');
-    if (ytProbe || paused) return;
-    ytProbe = startProbe({
-      log: native.log, info: native.deviceInfo(), fps: () => lastFps, quality: () => quality.name,
-      state: () => state, awake: () => { if (state !== 'sleeping') director.reset(); },
-      dance: (o) => { if (state === 'idle' && director.live && greeted && !stage.busy) stage.run(groove(director.c, o)); }, onClose: () => { ytProbe = null; },
-    });
-  } catch (e) { native.log('warn', `ytprobe: ${e.message}`); }
-}
-if (!native.isNative && new URLSearchParams(location.search).has('ytprobe')) setTimeout(openYtProbe, 3000);
 
 // ---------------------------------------------------------------- debug panel (expression lab)
 if (cfg.debug) {
@@ -854,6 +972,7 @@ if (cfg.debug) {
 
 // test hook (adb/CDP or the browser console): zhuzhyk.act('matrix'), zhuzhyk.fps()
 window.zhuzhyk = {
+  notQuiet,
   act: (name) => { director.reset(); stage.run(ALL_ACTS[name](director.c)); return Object.keys(ALL_ACTS); },
   fps: () => lastFps,
   sleep: () => { director.reset(); stage.cancel(); setState('sleeping'); },
@@ -864,3 +983,4 @@ window.zhuzhyk = {
   update: { check: native.checkUpdate, install: native.installUpdate, pending: native.pendingUpdate,
              dialog: (u, step, why) => showUpdateDialog(u || { version: '9.9.9', notes: '' }, step, why) },   // preview
 };
+window.zhuzhykStarted = true;   // see the watchdog in index.html

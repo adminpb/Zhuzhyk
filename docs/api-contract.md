@@ -66,15 +66,21 @@
 |---|---|---|
 | `ping` | — | `pong` з тим самим `id` |
 | `user.text` | `{"text": "...", "language"?: "uk"}` | `avatar.state` (thinking), потім `assistant.response` |
+| `music.cmd` | `{"name": "start" \| "next" \| "pause" \| "play" \| "stop" \| "returned"}` | `music.play` / `music.key` / `music.end` |
+| `music.state` | `{"active": true}` — чи справді щось грає (відповідь на `music.check`) | — |
 
 ### Сервер → клієнт
 
 | type | payload |
 |---|---|
-| `session.ready` | `{"session_id", "language"}` — одразу після підключення |
+| `session.ready` | `{"session_id", "language", "page"}` (`page` — відбиток сторінки; новий приходить як `page.version`, і ТВ тихо перезавантажує її) — одразу після підключення |
 | `pong` | `{}` |
 | `avatar.state` | `{"state", "emotion"}` |
 | `assistant.response` | `AssistantReply` |
+| `music.play` | `{"id", "title", "artist", "seconds"}` — відкрити пісню в застосунку YouTube; черга живе на ПК (`app/music.py`) |
+| `music.key` | `{"key": "play" \| "pause"}` |
+| `music.check` | `{}` — раз на 15 с, поки грає |
+| `music.end` | `{"front"}` — музика скінчилась; `front`: Жужик повертається на екран |
 | `error` | `{"code", "message"?}` |
 
 Коди помилок: `bad_message` (не v1-конверт / не JSON), `empty_text`, `busy` (ще обробляється попередній `user.text`), `unknown_type`.
@@ -93,6 +99,7 @@
 | `stopSpeaking()` | зупинити озвучення (barge-in) |
 | `listen(lang)` | почати розпізнавання мовлення (Android SpeechRecognizer) |
 | `stopListening()` | зупинити розпізнавання |
+| `playMusic(id)`, `musicKey("play" \| "pause")`, `musicActive()`, `endMusic(front)` | пісні в застосунку YouTube на ТВ (з 2.3.0) |
 | `openSettings()` | відкрити нативний екран налаштувань |
 | `log(level, message)` | записати в logcat |
 
@@ -112,6 +119,7 @@
 | `stt.result` | `{text}` |
 | `stt.error` | `{code, message}` |
 | `stt.end` | кінець фрази |
+| `music.failed`, `music.returned` | на ТВ немає YouTube; Жужика відкрили пультом посеред пісні |
 | `lifecycle` | `{state}` — `pause` / `resume` |
 | `config.changed` | нові налаштування після екрана Settings |
 

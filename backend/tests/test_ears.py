@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import json
 
 from fastapi.testclient import TestClient
@@ -7,6 +8,7 @@ from app.ears import Ears
 
 from app.config import Settings
 from app.main import create_app
+from app.tts import frame
 
 TOKEN = "test-token-0123456789"
 
@@ -70,3 +72,33 @@ def test_ears_need_the_token():
             raise AssertionError("connected without a token")
         except Exception as e:  # noqa: BLE001
             assert "4401" in repr(e) or "WebSocketDisconnect" in type(e).__name__
+
+
+def test_ears_get_a_copy_of_his_voice_and_the_tv_the_original():
+    async def go():
+        ears, prog = Ears(), FakeSock()
+        await ears.attach(prog)
+        data = frame(b"F", b'{"rate": 24000}') + frame(b"T", b"{}") + frame(b"A", b"\x01\x02" * 60_000) + frame(b"Z")
+
+        async def voice():
+            for i in range(0, len(data), 7001):   # frames cut anywhere
+                yield data[i:i + 7001]
+        out = b"".join([c async for c in ears.copy_voice(voice())])
+        await asyncio.sleep(0.05)
+        return data, out, prog.sent
+    data, out, sent = asyncio.run(go())
+    assert out == data
+    assert [m["type"] for m in sent] == ["ears.ref"] * 3 and sent[0]["payload"] == {"rate": 24000}
+    assert b"".join(base64.b64decode(m["payload"]["pcm"]) for m in sent[1:]) == b"\x01\x02" * 60_000
+
+
+def test_who_interrupts_him_talks_to_the_page_that_speaks():
+    async def go():
+        ears, prog, page = Ears(), FakeSock(), FakeSock()
+        await ears.attach(prog)
+        await ears.from_page(page, "mic.speaking", {"strict": True})
+        await ears.from_ears({"type": "stt.barge", "payload": {}})
+        return prog.sent[0], page.sent[0]
+    to_ears, to_page = asyncio.run(go())
+    assert to_ears["type"] == "ears.speaking" and to_ears["payload"] == {"strict": True}
+    assert to_page["type"] == "mic.event" and to_page["payload"]["type"] == "stt.barge"

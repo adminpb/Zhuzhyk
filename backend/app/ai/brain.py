@@ -13,6 +13,7 @@ from pydantic import ValidationError
 
 from .. import season
 from .. import house as house_mod
+from .. import music as music_mod
 from ..config import Settings
 from ..contract import AssistantReply, AvatarState, Emotion, fallback_reply, reply_json_schema
 from ..voice import WhoSpeaks
@@ -52,13 +53,14 @@ class ClaudeBrain:
     def __init__(self, settings: Settings, client: anthropic.AsyncAnthropic | None = None, spend: Any = None,
                  weather: Callable[[], str] | None = None, alarm: Callable[[], str] | None = None,
                  clock: Callable[[], int] | None = None, home: Callable[[], str] | None = None,
-                 house: Any = None) -> None:
+                 house: Any = None, music: Any = None) -> None:
         self._s = settings
         self._spend = spend          # adds up what every response costs (app/usage.py)
         self._weather = weather      # one line about the real weather at home (app/weather.py), "" if unknown
         self._alarm = alarm          # «Будильник: стоїть на 07:00 (завтра).» (app/alarm.py), "" when none is set
         self._home = home            # the detected home city (app/geo.py), "" if unknown
         self._house = house          # Home Assistant (app/house.py): tools and the «Дім» list, or None
+        self._music = music          # app/music.py: finds songs and keeps the queue
         self._clock = clock or (lambda: int(time.time() * 1000))   # NTP-corrected epoch ms (app/ntp.py)
         # Credentials come from ANTHROPIC_API_KEY or an `ant auth login` profile; never from the TV.
         # A voice turn cannot wait minutes: one retry, then ZHUZHYK says he lost his thought.
@@ -72,6 +74,8 @@ class ClaudeBrain:
             tools.append(SEARCH_TOOL)
         if self._house is not None and self._house.devices:
             tools.extend(house_mod.TOOLS)
+        if self._music is not None:
+            tools.append(music_mod.TOOL)
         return tools
 
     def _system_blocks(self) -> list[dict[str, Any]]:
@@ -85,6 +89,7 @@ class ClaudeBrain:
         """Date, time and home city: sent with every turn (after the cached prefix) so the model knows 'today'."""
         now = datetime.fromtimestamp(self._clock() / 1000, self._s.zone)
         weather = self._line(self._weather, "weather")
+        music = self._line(self._music.note, "music") if self._music is not None else ""
         alarm = self._line(self._alarm, "alarm")
         city = (self._s.home_city or self._line(self._home, "home")
                 or (self._s.weather_city if weather else "невідоме (перепитай, якщо треба для погоди)"))
@@ -93,6 +98,7 @@ class ClaudeBrain:
             f"{now:%d.%m.%Y}, {now:%H:%M} ({self._s.timezone}). Місто дому: {city}."
             + (f" {weather}" if weather else "")
             + (f" {alarm}" if alarm else "")
+            + (f" {music}" if music else "")
             + (f" {season.note(now.date())}" if season.festive(now.date()) else "")
             + (f" {who.note()}" if who else "")
             + (f" {situation}" if situation else "")
@@ -152,6 +158,8 @@ class ClaudeBrain:
             except anthropic.APIError as e:
                 log.warning("web search failed: %s", e)
                 return "web search is unavailable right now"
+        if name == "find_music" and self._music is not None:
+            return await self._music.find(args.get("songs") or [])
         if self._house is not None:
             return await self._house.run(name, args)
         return f"unknown tool {name}"

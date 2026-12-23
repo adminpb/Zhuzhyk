@@ -33,11 +33,14 @@ from .contract import (
 from .security import require_token, token_ok
 from .sessions import Session, SessionStore
 from .memory import HOME, PeopleMemory
+from .music import Music
 from .voice import Utterance, Voice, VoiceUnavailable, WhoSpeaks
 from .tts import Speech, TtsUnavailable
 from .usage import Spend, note as spend_note
 from .ntp import RETRY_SECONDS as NTP_RETRY_SECONDS, Ntp
 from .weather import RETRY_SECONDS as WEATHER_RETRY_SECONDS, Weather
+from .page import CHECK_SECONDS as PAGE_CHECK_SECONDS
+from .page import Page
 from .updates import Updates
 from .ears import Ears
 from .house import House
@@ -102,13 +105,15 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
         app.state.sockets = set()      # open TV connections: server-initiated news (weather, alarm) goes to all
         app.state.ears = Ears()        # the PC microphone program (ears/ears.py), when it is running
         app.state.house = House(settings)   # Home Assistant: what is in the house and how to run it
+        app.state.music = Music(Path(settings.music_file) if settings.music_file else None)
         app.state.brain = brain or ClaudeBrain(settings, spend=app.state.spend,
                                                weather=lambda: app.state.weather.context_line(),
                                                alarm=lambda: app.state.alarm.context_line(),
                                                clock=app.state.ntp.now_ms,
                                                home=lambda: app.state.geo.place.city if app.state.weather.enabled
                                                else "",
-                                               house=app.state.house if app.state.house.enabled else None)
+                                               house=app.state.house if app.state.house.enabled else None,
+                                               music=app.state.music)
         app.state.sessions = SessionStore(settings.history_turns, settings.session_ttl_seconds, settings.default_language)
         app.state.voice = Voice(settings.voice_url, owner)
         app.state.memory = PeopleMemory(settings.memory_path)
@@ -123,11 +128,14 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
         log.info("voice: %s", f"ElevenLabs {settings.tts_model}" if app.state.speech.enabled else "TV built-in TTS")
         ntp_task = asyncio.create_task(ntp_loop(app)) if app.state.ntp.enabled else None
         weather_task = asyncio.create_task(weather_loop(app)) if app.state.weather.enabled else None
+        app.state.page = Page(frontend if settings.serve_frontend and frontend.is_dir() else None)
+        await asyncio.to_thread(app.state.page.check)
+        page_task = asyncio.create_task(page_loop(app)) if app.state.page.folder else None
         if app.state.house.enabled:
             await app.state.house.refresh(force=True)
             log.info("house: Home Assistant %s, %s entities", settings.ha_url, len(app.state.house.devices))
         yield
-        for task in (ntp_task, weather_task):
+        for task in (ntp_task, weather_task, page_task):
             if task:
                 task.cancel()
         await app.state.voice.close()
@@ -367,6 +375,17 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
                 ok = False
             await asyncio.sleep(settings.ntp_refresh_seconds if ok else NTP_RETRY_SECONDS)
 
+    async def page_loop(request_app: FastAPI) -> None:
+        page: Page = request_app.state.page
+        while True:
+            await asyncio.sleep(PAGE_CHECK_SECONDS)
+            try:
+                if await asyncio.to_thread(page.check):
+                    log.info("a new page %s: the TVs reload it when he is quiet", page.version)
+                    await broadcast(request_app, "page.version", {"page": page.version})
+            except Exception:  # noqa: BLE001 - the loop must outlive any surprise
+                log.exception("page loop")
+
     async def weather_loop(request_app: FastAPI) -> None:
         """Fresh weather now, then every hour; after a failure, again in ten minutes (old data stays meanwhile).
 
@@ -391,7 +410,12 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
             await asyncio.sleep(settings.weather_refresh_seconds if ok else WEATHER_RETRY_SECONDS)
 
     def situation_note(payload: dict) -> str:
-        """What the TV knows about the moment: ZHUZHYK was asleep and this voice woke him."""
+        """What the TV knows about the moment: ZHUZHYK was asleep and this voice woke him, or it interrupted him."""
+        cut = payload.get("interrupted")
+        if isinstance(cut, str) and cut.strip():
+            said = " ".join(cut.split()).replace("«", "").replace("»", "")[-200:]
+            return (f"Тебе щойно перебили: з попередньої відповіді прозвучало лише до слів «{said}», решти не чули. "
+                    "Відповідай на нове; до недоказаного вертайся, тільки якщо попросять або це справді важливо.")
         try:
             slept = float(payload.get("woke_after_min") or 0)
         except (TypeError, ValueError):
@@ -442,15 +466,16 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
         return {"v": API_VERSION, "session_id": s.id, "language": s.language, "turns": len(s.history) // 2}
 
     @app.post("/api/stt", dependencies=[Depends(require_token)])
-    async def stt(request: Request, lang: str = ""):
-        """The TV posts one recorded utterance (WAV, 16 kHz mono); returns text + whose voice it was."""
+    async def stt(request: Request, lang: str = "", mode: str = ""):
+        """The TV posts one recorded utterance (WAV, 16 kHz mono); returns text + whose voice it was.
+        mode (ears.py while music plays): "glance" = only the words, "once" = nothing of it is kept."""
         wav = await request.body()
         if not wav:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "empty audio")
         if len(wav) > 2_000_000:
             raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "audio too long")
         try:
-            return await request.app.state.voice.transcribe(wav, lang or settings.default_language)
+            return await request.app.state.voice.transcribe(wav, lang or settings.default_language, mode)
         except VoiceUnavailable as e:
             log.warning("stt unavailable: %s", e)
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "voice service unavailable") from e
@@ -470,6 +495,7 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
         except TtsUnavailable as e:
             log.info("speak: TV voice instead (%s)", e)
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "tts unavailable") from e
+        frames = request.app.state.ears.copy_voice(frames)   # to know his own voice when somebody interrupts him
         return StreamingResponse(frames, media_type="application/x-zhuzhyk-speech",
                                  headers={"X-Zhuzhyk-Pitch": f"{request.app.state.speech.pitch:.3f}"})
 
@@ -530,7 +556,8 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
 
         # tz / default_language: the TV shows the home's time zone and the calendar in the home's language
         await send("session.ready", {"session_id": s.id, "language": s.language, "tz": settings.timezone,
-                                     "default_language": settings.default_language})
+                                     "default_language": settings.default_language,
+                                     "page": websocket.app.state.page.version})
         snap = websocket.app.state.weather.payload()
         if snap:
             await send("weather.update", snap)   # the TV paints the sky right away, not in up to an hour
@@ -538,6 +565,8 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
         ears: Ears = websocket.app.state.ears
         if ears.connected:   # a PC microphone listens instead of the TV's own (none is the page's default)
             await send("mic.status", ears.status())
+        music: Music = websocket.app.state.music
+        music.ears = lambda on: ears.music(music.owner, on)
         websocket.app.state.sockets.add(websocket)
         busy = asyncio.Lock()
         try:
@@ -579,6 +608,10 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
                             log.exception("turn failed")
                             reply = fallback_reply(s.language)
                         await send("assistant.response", reply.model_dump(mode="json"), msg.id)
+                elif msg.type == "music.cmd":
+                    await music.command(websocket, send, str(msg.payload.get("name") or ""))
+                elif msg.type == "music.state":
+                    await music.active(websocket, bool(msg.payload.get("active")))
                 elif await ears.from_page(websocket, msg.type, msg.payload):
                     pass
                 else:
@@ -587,6 +620,7 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
             pass
         finally:
             websocket.app.state.sockets.discard(websocket)
+            await music.page_gone(websocket)
             await ears.page_gone(websocket)
 
     @app.websocket("/ws/ears")

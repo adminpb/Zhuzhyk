@@ -38,6 +38,9 @@ class MainActivity : Activity() {
     /** Self-update from GitHub releases through the PC (UpdateChecker). */
     lateinit var updater: UpdateChecker
         private set
+    /** Songs in the TV's YouTube app (MusicRemote). */
+    lateinit var music: MusicRemote
+        private set
     /** PC speech recognition failed: use Google for a minute, then try the PC again. */
     @Volatile private var pcSttDownUntil = 0L
     private val pcSttDown: Boolean get() = SystemClock.elapsedRealtime() < pcSttDownUntil
@@ -65,6 +68,7 @@ class MainActivity : Activity() {
         window.setBackgroundDrawableResource(R.color.zhuzhyk_bg)
         hideSystemUi()
 
+        music = MusicRemote(this)
         tts = SpeechOut(this, prefs, ::emit)
         speech = SpeechController(this, ::emit)
         recorder = VoiceRecorder(prefs, ::emit) {
@@ -73,10 +77,17 @@ class MainActivity : Activity() {
         }
 
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
-        webView = WebView(this).apply {
+        webView = object : WebView(this) {
+            // Behind his music in YouTube the page must not count as hidden: WebView stops the timers of a hidden page,
+            // and then no song goes on after a talk. Nothing is drawn there anyway.
+            override fun onWindowVisibilityChanged(visibility: Int) {
+                if (visibility == View.VISIBLE || !this@MainActivity::music.isInitialized || !music.on) super.onWindowVisibilityChanged(visibility)
+            }
+        }.apply {
             setBackgroundColor(Color.parseColor("#0B1426"))
             isFocusable = true
             isFocusableInTouchMode = true
+            setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)   // it works on behind YouTube
             // no LAYER_TYPE_HARDWARE: an extra offscreen copy of every frame costs the Mali-470 fill rate
         }
         setContentView(webView)
@@ -319,18 +330,34 @@ class MainActivity : Activity() {
             returningFromSettings = false
             if (loadedFromPc != prefs.uiFromPc) loadUi() else emit("config.changed", JSONObject())
         }
+        if (music.returned()) emit("music.returned", JSONObject())
         emit("lifecycle", JSONObject().put("state", "resume"))
         if (::updater.isInitialized) updater.onResume()
     }
 
     override fun onPause() {
         isPausedNow = true
+        if (music.on) {   // YouTube took the screen because he opened it: the page goes on listening for his name
+            super.onPause()
+            return
+        }
+        fallAsleep()
+        super.onPause()
+    }
+
+    private fun fallAsleep() {
         emit("lifecycle", JSONObject().put("state", "pause"))
         tts.stop()
         recorder.cancel()   // never upload half a sentence (and answer it) while the TV is in standby
         speech.stop()
         webView.onPause()
-        super.onPause()
+    }
+
+    /** The music is over. Without [front] the TV shows something else by now: the page sleeps as after any onPause. */
+    fun endMusic(front: Boolean) {
+        val was = music.on
+        music.end(front)
+        if (was && !front && isPausedNow) fallAsleep()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -350,6 +377,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         destroyed = true
+        music.end(front = false)
         ui.removeCallbacksAndMessages(null)
         speech.release()
         recorder.release()

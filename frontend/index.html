@@ -46,6 +46,16 @@
     <input id="dbg-text" placeholder="Написати Жужику… (Enter)" autocomplete="off">
   </aside>
 
+  <script>
+    // A page that did not start (an edit with a mistake, a broken download) tries again every minute by itself.
+    setTimeout(function () {
+      if (window.zhuzhykStarted || location.protocol === 'file:') return;
+      fetch('index.html', { cache: 'no-store' }).then(function (r) { if (r.ok) location.reload(); }).catch(function () {});
+      setInterval(function () {
+        fetch('index.html', { cache: 'no-store' }).then(function (r) { if (r.ok) location.reload(); }).catch(function () {});
+      }, 60000);
+    }, 60000);
+  </script>
   <script type="module" src="src/main.js"></script>
 </body>
 </html>
