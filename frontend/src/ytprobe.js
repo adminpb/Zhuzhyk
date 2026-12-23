@@ -219,5 +219,5 @@ export function startProbe(env) {
     hint.textContent = '←: закрити';
     stepTimer = setTimeout(close, 8000);
   }, 20000);
-  return { voice, close };
+  return { voice, close, next: () => { if (ready) next(); } };
 }

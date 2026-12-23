@@ -402,6 +402,9 @@ function obey(cmd) {
   // the alarm itself comes as alarm.update (the tag under the clock): here just a happy nod
   else if (cmd === 'set_alarm') { face.gesture('nod'); head.sparkle(0.6); }
   else if (cmd === 'cancel_alarm') face.gesture('nod');
+  else if (cmd === 'play_music') openYtProbe();
+  else if (cmd === 'next_music') { if (ytProbe) ytProbe.next(); else openYtProbe(); }
+  else if (cmd === 'stop_music') { if (ytProbe) ytProbe.close(); face.gesture('nod'); }
   else if (cmd === 'install_update') native.installUpdate();   // the system installer asks to confirm
 }
 

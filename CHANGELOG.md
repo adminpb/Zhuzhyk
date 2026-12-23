@@ -16,7 +16,7 @@ All notable changes to Zhuzhyk are documented here. The format follows
   копією, яку дає сервер; перші фрази лише вчать їх, як він звучить у кімнаті. `EARS_BARGE`, `EARS_BARGE_DB`.
   He can be interrupted by voice (PC ears only): he goes quiet at once and listens; after a mere noise he finishes
   the sentence. The first phrases only teach the ears how he sounds in the room.
-- 📺 Проба YouTube: «Жужику, музика» або «Жужику, ютюб» вмикає 6 треків у телевізорі Жужика, а він танцює поруч. Пише в лог
+- 📺 Проба YouTube: попроси музику своїми словами (або коротко: «Жужику, музика») - і він вмикає 6 треків у телевізорі Жужика, а він танцює поруч. Пише в лог
   бекенду старт, кадри/с і чи чує він своє ім'я крізь музику. Ще не функція: релізу з нею немає.
   A YouTube trial: he plays six tracks on his own TV set and dances beside it, measuring start time, fps and
   whether he hears his name over the music. Not a feature yet.
