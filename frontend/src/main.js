@@ -3,7 +3,7 @@ import { ZhuzhykHead } from './avatar/head.js';
 import { FaceController, GESTURE_NAMES } from './animation/controller.js';
 import { LipSync } from './animation/lipsync.js';
 import { Stage } from './animation/stage.js';
-import { Director, ALL_ACTS, randomEntrance } from './animation/acts.js';
+import { Director, ALL_ACTS, groove, randomEntrance } from './animation/acts.js';
 import { Effects } from './avatar/effects.js';
 import { EMOTION_NAMES } from './expressions/presets.js';
 import { ZhuzhykClient } from './network/client.js';
@@ -381,6 +381,11 @@ native.on('stt.result', ({ text, utterance_id, speaker, doa, from_tv: fromTv }) 
     if (mode === 'wake' && state === 'sleeping') scheduleWake(500);
     return;
   }
+  if (ytProbe && text && ytProbe.voice(text, CALLED.test(text) || mode === 'push')) {
+    if (state === 'listening') setState('idle');
+    if (state === 'sleeping') scheduleWake(500);
+    return;
+  }
   if (mode === 'wake' && state === 'sleeping') {
     if (!CALLED.test(text)) { native.log('info', `asleep: heard talk, not his name: «${text.slice(0, 80)}»${from}`); scheduleWake(500); return; }
     wakeUp();
@@ -392,6 +397,11 @@ native.on('stt.result', ({ text, utterance_id, speaker, doa, from_tv: fromTv }) 
       native.log('info', `heard talk, not for him: «${text.slice(0, 80)}»${from}`);
       return;
     }
+  }
+  if (!ytProbe && /(пробн|тестов)\S* пле[єе]р/i.test(text)) {
+    if (state === 'listening') setState('idle');
+    openYtProbe();
+    return;
   }
   if (text && from) native.log('info', `heard${from}: «${text.slice(0, 80)}»`);
   if (text) sendText(text, utterance_id || null, (speaker && speaker.name) || null);
@@ -430,6 +440,7 @@ native.on('lifecycle', ({ state: s }) => {
   const wasPaused = paused;
   paused = s === 'pause';
   if (paused) {
+    if (ytProbe) ytProbe.close();
     afterInstallPause();
     if (listenMode) native.cancelPcListening();
     listenMode = null; clearTimeout(wakeTimer); return;
@@ -797,6 +808,22 @@ setTimeout(() => {
   stage.run(randomEntrance(director.c), greet);
   setTimeout(() => effects.prepare(), 9000);   // the Matrix glyphs, built in a quiet moment
 }, 500);
+
+// ---------------------------------------------------------------- trial: YouTube inside his page (ytprobe.js)
+let ytProbe = null;
+async function openYtProbe() {
+  if (ytProbe) return;
+  try {
+    const { startProbe } = await import('./ytprobe.js');
+    if (ytProbe || paused) return;
+    ytProbe = startProbe({
+      log: native.log, info: native.deviceInfo(), fps: () => lastFps, quality: () => quality.name,
+      state: () => state, awake: () => { if (state !== 'sleeping') director.reset(); },
+      dance: (o) => { if (state === 'idle' && director.live && greeted && !stage.busy) stage.run(groove(director.c, o)); }, onClose: () => { ytProbe = null; },
+    });
+  } catch (e) { native.log('warn', `ytprobe: ${e.message}`); }
+}
+if (!native.isNative && new URLSearchParams(location.search).has('ytprobe')) setTimeout(openYtProbe, 3000);
 
 // ---------------------------------------------------------------- debug panel (expression lab)
 if (cfg.debug) {
