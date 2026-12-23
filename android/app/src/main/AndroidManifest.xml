@@ -5,6 +5,9 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- the alarm clock's backup (AlarmManager exact alarm); needed only from Android 12, harmless before -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- the page stays alive behind YouTube while his music plays (MusicRemote) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- self-update (UpdateChecker): hands a downloaded, verified APK to the system installer (the user confirms) -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
@@ -14,6 +17,7 @@
 
     <!-- Lets the app see the speech recognizer and TTS services (package visibility, API 30+). -->
     <queries>
+        <package android:name="com.google.android.youtube.tv" />
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
@@ -50,6 +54,11 @@
             android:exported="false"
             android:screenOrientation="landscape"
             android:windowSoftInputMode="adjustPan" />
+
+        <service
+            android:name=".KeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
         <!-- the downloaded update, readable by the package installer -->
         <provider
