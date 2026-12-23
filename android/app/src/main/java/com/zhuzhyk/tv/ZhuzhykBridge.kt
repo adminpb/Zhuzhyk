@@ -72,7 +72,7 @@ class ZhuzhykBridge(private val activity: MainActivity) {
     fun musicActive(): Boolean = activity.music.active()
 
     @JavascriptInterface
-    fun endMusic(front: Boolean) = activity.runOnUiThread { activity.music.end(front) }
+    fun endMusic(front: Boolean) = activity.runOnUiThread { activity.endMusic(front) }
 
     /** The alarm clock's backup: tvEpochMs on the TV's own clock (JS numbers arrive as Double). */
     @JavascriptInterface

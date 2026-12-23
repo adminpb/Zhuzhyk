@@ -335,12 +335,23 @@ class MainActivity : Activity() {
             super.onPause()
             return
         }
+        fallAsleep()
+        super.onPause()
+    }
+
+    private fun fallAsleep() {
         emit("lifecycle", JSONObject().put("state", "pause"))
         tts.stop()
         recorder.cancel()   // never upload half a sentence (and answer it) while the TV is in standby
         speech.stop()
         webView.onPause()
-        super.onPause()
+    }
+
+    /** The music is over. Without [front] the TV shows something else by now: the page sleeps as after any onPause. */
+    fun endMusic(front: Boolean) {
+        val was = music.on
+        music.end(front)
+        if (was && !front && isPausedNow) fallAsleep()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
