@@ -9,6 +9,13 @@ All notable changes to Zhuzhyk are documented here. The format follows
 
 ## [Unreleased]
 
+### Added / Додано
+
+- 📺 Проба YouTube: «Жужику, пробний плеєр» вмикає 6 треків у телевізорі Жужика, а він танцює поруч. Пише в лог
+  бекенду старт, кадри/с і чи чує він своє ім'я крізь музику. Ще не функція: релізу з нею немає.
+  A YouTube trial: he plays six tracks on his own TV set and dances beside it, measuring start time, fps and
+  whether he hears his name over the music. Not a feature yet.
+
 ## [2.2.0] - 2026-12-20
 
 ### Added / Додано

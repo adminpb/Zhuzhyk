@@ -4,6 +4,7 @@
 // Entrances end at home; exits end off screen; everything else starts and ends at home.
 
 import { festive } from '../season.js';
+import { EASE } from './stage.js';
 
 const rand = (a, b) => a + Math.random() * (b - a);
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
@@ -217,6 +218,39 @@ export function* dance(c) {
   face.gesture('hop'); head.sparkle(0.6);
   yield st.path((e) => ({ spin: e * Math.PI * 2 }), 0.8, 'inOut');
   st.set({ spin: 0 });
+}
+
+/** Dances to real music beside the player until on() says stop, then flies home. The sound itself is out of reach
+ *  (YouTube's frame), so the beat comes from the track's bpm. Every move takes 8 beats and ends where it began. */
+export function* groove(c, { x = 1.5, y = 0, scale = 1, bpm = 105, on }) {
+  const { st, face, head } = c;
+  const beat = 60 / bpm;
+  const hop = (b, h) => Math.abs(Math.sin(b * Math.PI)) * h * scale;
+  const moves = [
+    (b) => ({ x: x + Math.sin(b * Math.PI / 2) * 0.35 * scale, y: y + hop(b, 0.16) }),            // sway
+    (b) => ({ x, y: y + hop(b, 0.34) }),                                                           // jump
+    (b) => ({ x: x + Math.sin(b * Math.PI) * 0.16 * scale, y: y + hop(b * 2, 0.08) }),             // shimmy
+    (b) => ({ x, y: y + hop(b, 0.12), spin: EASE.inOut(clamp((b - 4) / 4, 0, 1)) * Math.PI * 2 }), // a turn at the end
+  ];
+  yield st.to({ x, y, z: 0, scale, spin: 0 }, 0.7, 'inOut');
+  st.look = { x: 0, y: 0.03 };
+  for (let n = 0; on(); n++) {
+    if (n % 4 === 0) face.setEmotion(n % 8 ? 'playful' : 'happy', beat * 32);
+    const move = n % 4 === 3 ? moves[3] : pick(moves.slice(0, 3));
+    let last = -1;
+    face.gesture('wiggle');
+    for (let half = 0; half < 2 && on(); half++) {   // looks twice a move whether the music still plays
+      yield st.path((e) => {
+        const b = (half + e) * 4, now = Math.floor(b);
+        if (now !== last) { last = now; face.impulse('squash', -0.9); }   // down on the beat
+        return move(b);
+      }, beat * 4);
+    }
+    st.set({ spin: 0 });
+    if (n % 4 === 3) head.sparkle(0.5);
+  }
+  st.look = null;
+  yield st.to({ x: 0, y: 0, z: 0, scale: 1, spin: 0 }, 0.6, 'inOut');
 }
 
 export function* flyAround(c, talk = true) {
