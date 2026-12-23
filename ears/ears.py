@@ -100,7 +100,7 @@ TV_FILTER = setting("EARS_TV_FILTER", "0") == "1"          # 1: phrases from the
 BEAT_LAG = float(setting("EARS_BEAT_LAG", "0.05"))         # the way to the TV's picture: network + its frames; more = he moves earlier
 
 BARGE = setting("EARS_BARGE", "1") != "0"                 # 0: nobody can interrupt him by voice
-BARGE_DB = float(setting("EARS_BARGE_DB", "4.2"))         # lower: quieter voices stop him, and so do more noises
+BARGE_DB = float(setting("EARS_BARGE_DB", "99"))          # 99: only learns and logs. Lower (4-15): voices stop him, and so do noises
 
 
 # ---------------------------------------------------------------- microphone
