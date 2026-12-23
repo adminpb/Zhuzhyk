@@ -189,10 +189,11 @@ class Engine:
     def noise(self, audio: np.ndarray, lang: str, text: str, sure: float) -> bool:
         """A word or two it is not sure of: read again without the names. In noise it then hears nothing or a
         «Дякую». On this home's recordings calls are never below -0.44, noise never above -0.55."""
-        if sure >= DOUBTFUL or len(re.findall(r"\w+", text)) > 2:
+        alone = bool(_names(text))   # nothing but his name: over a song it is "heard" with full confidence
+        if not alone and (sure >= DOUBTFUL or len(re.findall(r"\w+", text)) > 2):
             return False
         plain, _, silence = self._read(audio, lang)
-        return not plain or silence > 0.35
+        return not plain or silence > 0.35 or (alone and "ж" not in plain.lower())   # «служику», «з ножику» are calls
 
     def transcribe(self, audio: np.ndarray, lang: str) -> tuple[str, bool]:
         """(text, it is most likely noise, unless the voice is a known one)."""
