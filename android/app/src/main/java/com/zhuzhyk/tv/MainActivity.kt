@@ -77,7 +77,13 @@ class MainActivity : Activity() {
         }
 
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
-        webView = WebView(this).apply {
+        webView = object : WebView(this) {
+            // Behind his music in YouTube the page must not count as hidden: WebView stops the timers of a hidden page,
+            // and then no song goes on after a talk. Nothing is drawn there anyway.
+            override fun onWindowVisibilityChanged(visibility: Int) {
+                if (visibility == View.VISIBLE || !this@MainActivity::music.isInitialized || !music.on) super.onWindowVisibilityChanged(visibility)
+            }
+        }.apply {
             setBackgroundColor(Color.parseColor("#0B1426"))
             isFocusable = true
             isFocusableInTouchMode = true
