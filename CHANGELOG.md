@@ -25,6 +25,10 @@ All notable changes to Zhuzhyk are documented here. The format follows
   стає на паузу. Пам'ятає, що пропустили й що дослухали (`data/music`). Потрібен застосунок 2.3.0.
   Music: ask in your own words; he picks the songs, finds them in YouTube Music and plays them in the TV's YouTube
   app. Meanwhile the PC ears wait only for his name, and the song pauses while you talk. Needs the app 2.3.0.
+- 🕺 Поки грає музика, Жужик танцює в кутку поверх YouTube, у такт пісні: ритм ловить мікрофон на ПК. Під бадьорі пісні
+  підстрибує й крутиться, під спокійні погойдується, а коли його кличуть, завмирає і слухає. Телевізору треба один раз
+  дозволити малювати поверх інших застосунків (`adb shell appops set com.zhuzhyk.tv SYSTEM_ALERT_WINDOW allow`).
+  He dances in the corner over YouTube, to the beat the PC microphone hears. Needs one permission, set once with adb.
 
 ## [2.2.0] - 2026-12-20
 

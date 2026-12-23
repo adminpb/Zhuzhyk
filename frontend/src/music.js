@@ -1,6 +1,9 @@
 // Songs in the TV's own YouTube app. The queue lives on the PC (backend/app/music.py): it says which song to open and
 // when, this page passes that to the TV app (MusicRemote.kt) and pauses the song while somebody talks with him.
+// Meanwhile he dances in the corner over YouTube, to the beat the PC microphone hears.
 // Behind YouTube the page is hidden: no animation frames, only timers and events.
+
+import { festive } from './season.js';
 
 const CONTROL = [
   ['next', /^(?:далі|дальше|наступ[нл][а-яіїєґ]*|пропусти|перемкни)(?: (?:пісн[а-яіїєґ]*|трек|композиці[а-яіїєґ]*))?$/],
@@ -40,6 +43,7 @@ export function createMusic(env) {
 
   native.on('music.called', () => { if (on) { hearing = performance.now(); music.hold(); } });
   for (const type of ['stt.result', 'stt.error', 'stt.end']) native.on(type, () => { hearing = 0; });
+  native.on('music.beat', (b) => { if (on && !paused) native.danceBeat(b); });
   native.on('music.returned', () => { if (on) { over(); cmd('returned'); } });
   native.on('music.failed', () => { cmd('stop'); env.say('Ой, не знайшов ютюба на цьому телевізорі.'); });
 
@@ -76,8 +80,9 @@ export function createMusic(env) {
       held = paused = false; freeSince = 0;
       env.log('info', `music: ${p.artist} — ${p.title}`);
       native.playMusic(p.id);
+      native.dance('dance', festive());
     },
-    key(p) { paused = p.key === 'pause'; native.musicKey(p.key); },
+    key(p) { paused = p.key === 'pause'; native.musicKey(p.key); native.dance(paused ? 'listen' : 'dance', festive()); },
     check() { env.send('music.state', { active: native.musicActive() }); },
     end(front) {
       over();

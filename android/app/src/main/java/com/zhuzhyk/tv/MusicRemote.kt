@@ -25,6 +25,7 @@ class MusicRemote(private val activity: MainActivity) {
     var on = false
         private set
 
+    private val dancer = DanceOverlay(activity)
     private val audio = activity.getSystemService(AudioManager::class.java)
 
     fun open(videoId: String): Boolean {
@@ -56,12 +57,17 @@ class MusicRemote(private val activity: MainActivity) {
         Log.i(TAG, "key $name")
     }
 
+    fun dance(mode: String, festive: Boolean) { if (on) dancer.show(mode == "listen", festive) }
+
+    fun beat(bpm: Double, ageMs: Int, calm: Boolean) { if (on) dancer.beat(bpm, ageMs, calm) }
+
     fun active(): Boolean = audio.isMusicActive
 
     /** The music is over. [front]: Жужик comes back on the screen (otherwise the TV stays with what it shows). */
     fun end(front: Boolean) {
         if (!on) return
         on = false
+        dancer.hide()
         KeepAliveService.stop(activity)
         if (front && activity.isPausedNow) {
             activity.startActivity(Intent(activity, MainActivity::class.java)

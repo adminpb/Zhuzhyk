@@ -8,6 +8,9 @@
     <!-- the page stays alive behind YouTube while his music plays (MusicRemote) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- he dances in the corner over YouTube (DanceOverlay). The TV has no switch for it: adb shell appops set
+         com.zhuzhyk.tv SYSTEM_ALERT_WINDOW allow. Without it the music plays all the same -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- self-update (UpdateChecker): hands a downloaded, verified APK to the system installer (the user confirms) -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 

@@ -71,6 +71,14 @@ class ZhuzhykBridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun musicActive(): Boolean = activity.music.active()
 
+    /** "dance" or "listen", over YouTube; the overlay goes away when the music ends. */
+    @JavascriptInterface
+    fun dance(mode: String, festive: Boolean) = activity.runOnUiThread { activity.music.dance(mode, festive) }
+
+    /** The song's tempo, and how long ago its last beat was. */
+    @JavascriptInterface
+    fun danceBeat(bpm: Double, ageMs: Int, calm: Boolean) = activity.runOnUiThread { activity.music.beat(bpm, ageMs, calm) }
+
     @JavascriptInterface
     fun endMusic(front: Boolean) = activity.runOnUiThread { activity.endMusic(front) }
 

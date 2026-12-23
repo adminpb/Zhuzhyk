@@ -150,6 +150,9 @@ export function canPlayMusic() { return !!(N && typeof N.playMusic === 'function
 export function playMusic(id) { if (canPlayMusic()) N.playMusic(id); }
 export function musicKey(name) { if (canPlayMusic()) N.musicKey(name); }
 export function musicActive() { try { return canPlayMusic() && !!N.musicActive(); } catch { return false; } }
+// ---------- he dances over YouTube (DanceOverlay.kt). mode: 'dance' | 'listen'; it goes away with the music by itself
+export function dance(mode, festive) { if (N && typeof N.dance === 'function') N.dance(mode, !!festive); }
+export function danceBeat(b) { if (N && typeof N.danceBeat === 'function') N.danceBeat(b.bpm, Math.round(b.age * 1000), !!b.calm); }
 export function endMusic(front) { if (canPlayMusic()) N.endMusic(!!front); }
 
 // ---------- the alarm clock's backup in the TV app (AlarmManager): brings the app forward at the time
