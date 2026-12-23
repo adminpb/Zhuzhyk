@@ -8,7 +8,8 @@ frequency band can be predicted, though: the PC makes the voice, so the backend 
     echo(t, band) = sum over the room's tail of  gain[band, delay] * voice(t - offset - delay, band)
 
 The gains are learned from ZHUZHYK's own uninterrupted phrases and kept in data/ears/echo.json: the very first
-phrases only teach. The offset (TV start-up, buffers) and the overall loudness (the TV's volume) are found again
+phrases only teach, and nobody can interrupt him yet. How far his own voice strays from the prediction is measured
+in every phrase too, and sets how clearly somebody must stand out; each false alarm raises it. The offset (TV start-up, buffers) and the overall loudness (the TV's volume) are found again
 in every phrase.
 """
 
@@ -35,6 +36,7 @@ ALIGN_EVERY = 25
 MIN_CORR = 0.6
 MIN_ROUGH = 0.35                         # with the crude first guess: worth fitting
 LEARN_MIN = 250                          # hops: shorter phrases teach nothing
+LESSONS = 4                              # phrases learned and measured before anybody may interrupt him
 MIN_RMS = 120.0                          # quieter than this is never an interruption
 _WIN = np.hanning(N).astype(np.float32)
 
@@ -79,6 +81,8 @@ class Barge:
         self.gains: np.ndarray | None = None     # (BANDS, TAPS)
         self.offset: int | None = None           # the usual offset, once learned
         self.phrases = 0
+        self.strays: list[float] = []            # dB: his own voice over the prediction, the worst of each phrase
+        self.alarm: float | None = None          # the last interruption, until it proves true or false
         self.ref = Stream()
         self.active = False
         self._load()
@@ -96,7 +100,7 @@ class Barge:
 
     def _reset(self, extra_db: float) -> None:
         self.mic = Stream()
-        self.limit = self.threshold + extra_db
+        self.limit = self.needed() + extra_db
         self.at: int | None = None     # this phrase's offset
         self.level = 1.0               # this phrase's loudness against the learned one
         self.corr = 0.0
@@ -107,6 +111,10 @@ class Barge:
 
     def start(self, strict: bool = False) -> bool:
         """The TV began to play the voice handed over last. False: there is no copy of it."""
+        if strict and self.alarm is not None:   # he goes on after a false alarm: that was his own voice or a noise
+            self._stray(self.alarm + 0.5)
+            self._save()
+        self.alarm = None
         self._reset(2.0 if strict else 0.0)
         self.active = len(self.ref.p) > 0
         return self.active
@@ -130,9 +138,24 @@ class Barge:
         if len(self.scores) < SMOOTH:
             return False
         s = float(np.mean(self.scores[-SMOOTH:]))
-        if now > ALIGN_FIRST + 5:
-            self.top = max(self.top, s)
-        return s > self.limit and float(np.mean(self.rms[-SMOOTH:])) > MIN_RMS
+        if now <= ALIGN_FIRST + 5 or float(np.mean(self.rms[-SMOOTH:])) <= MIN_RMS:
+            return False
+        self.top = max(self.top, s)
+        if s <= self.limit or not self.ready:
+            return False
+        self.alarm = s
+        return True
+
+    @property
+    def ready(self) -> bool:
+        return self.phrases >= LESSONS and len(self.strays) >= LESSONS
+
+    def needed(self) -> float:
+        """How many dB somebody must stand out: never less than the setting, more in a room where he strays more."""
+        return max(self.threshold, float(np.percentile(self.strays, 75)) + 1.0) if self.strays else self.threshold
+
+    def _stray(self, db: float) -> None:
+        self.strays = [*self.strays, round(float(db), 1)][-12:]
 
     def stop(self) -> tuple | None:
         """He finished by himself: what learn() needs, or None when the phrase teaches nothing."""
@@ -140,8 +163,11 @@ class Barge:
         if not was:
             return None
         n = len(self.mic.p)
-        log.info("his phrase: %.1f s, most foreign %.1f dB of %.1f, offset %s, match %.2f, loudness %+.1f dB",
-                 n * HOP / SR, self.top, self.limit, self.at, self.corr, 10 * np.log10(self.level))
+        if self.at is not None and n >= LEARN_MIN:
+            self._stray(self.top)
+        log.info("his phrase: %.1f s, most foreign %.1f dB of %.1f, offset %s, match %.2f, loudness %+.1f dB%s",
+                 n * HOP / SR, self.top, self.limit, self.at, self.corr, 10 * np.log10(self.level),
+                 "" if self.ready else f" (still learning: {self.phrases} learned, {len(self.strays)} measured of {LESSONS})")
         return (self.mic.p, self.ref.p) if n >= LEARN_MIN and len(self.ref.p) >= LEARN_MIN else None
 
     def abort(self) -> None:
@@ -205,7 +231,8 @@ class Barge:
                 return
         if self.gains is not None:   # the same loudness as before, then a step towards the new room
             k = float(np.exp(np.median(np.log((g.sum(1) + 1e-9) / (self.gains.sum(1) + 1e-9)))))
-            g = 0.7 * self.gains + 0.3 * g / k
+            w = max(0.2, 1 / (self.phrases + 1))   # the plain average of the first ones
+            g = (1 - w) * self.gains + w * g / k
         self.gains = g
         self.offset = at if self.offset is None else round(0.7 * self.offset + 0.3 * at)
         self.phrases += 1
@@ -218,6 +245,7 @@ class Barge:
             g = np.array(d["gains"], dtype=float)
             if g.shape == (BANDS, len(TAPS)) and np.isfinite(g).all() and (g >= 0).all():
                 self.gains, self.offset, self.phrases = g, int(d["offset"]), int(d["phrases"])
+                self.strays = [float(x) for x in d.get("strays", [])][-12:]
         except (OSError, ValueError, KeyError, TypeError):
             pass
 
@@ -228,7 +256,7 @@ class Barge:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(".tmp")
             tmp.write_text(json.dumps({"gains": np.round(self.gains, 7).tolist(), "offset": self.offset,
-                                       "phrases": self.phrases}), encoding="utf-8")
+                                       "phrases": self.phrases, "strays": self.strays}), encoding="utf-8")
             tmp.replace(self.path)
         except OSError as e:
             log.warning("echo not saved: %s", e)

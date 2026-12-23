@@ -45,11 +45,11 @@ def play(b, voice, mic, strict=False):
 
 def taught(tmp_path):
     b = Barge(tmp_path / "echo.json")
-    for s in range(3):
+    for s in range(6):
         v = talk(7, s)
         assert play(b, v, room(v)) is None
         b.learn(*b.stop())
-    assert b.gains is not None and b.phrases == 3
+    assert b.gains is not None and b.phrases == 6 and b.ready
     return b
 
 
@@ -75,9 +75,28 @@ def test_somebody_else_stops_him_soon(tmp_path):
 def test_what_he_learned_survives_a_restart_and_a_broken_file_does_not_matter(tmp_path):
     b = taught(tmp_path)
     again = Barge(tmp_path / "echo.json")
-    assert again.phrases == 3 and np.allclose(again.gains, b.gains, atol=1e-6)
+    assert again.phrases == 6 and again.strays == b.strays and np.allclose(again.gains, b.gains, atol=1e-6)
     (tmp_path / "echo.json").write_text("{", encoding="utf-8")
     assert Barge(tmp_path / "echo.json").gains is None
+
+
+def test_nobody_stops_him_while_the_ears_still_learn():
+    b = Barge(None)
+    v = talk(7, 60)
+    play(b, v, room(v))
+    b.learn(*b.stop())
+    mic = room(v)
+    mic[3 * SR:5 * SR] += talk(2, 61, loud=4000)
+    assert play(b, v, mic) is None and b.top > b.limit
+
+
+def test_a_false_alarm_makes_the_ears_stricter(tmp_path):
+    b = taught(tmp_path)
+    before = b.needed()
+    for _ in range(4):
+        b.alarm = 9.0
+        b.start(strict=True)
+    assert b.needed() > before + 2
 
 
 def test_a_room_unlike_the_first_guess_is_learned_too():
