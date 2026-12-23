@@ -357,11 +357,11 @@ function say(text, language, emotion, gesture) {
   subtitle(text, 'zhuzhyk');
   spokenText = speakable(text, language || lang);
   lips.stop();   // letter timings of the new phrase may come before it starts
-  native.speak(spokenText, language || lang, speakingId);
   // If the engine never reports a start (no voice at all), animate from an estimate.
   // His own voice is generated on the PC first: give it a little longer than the TV's built-in one.
   clearTimeout(speakFallback);
   speakFallback = setTimeout(speakSilently, native.isNative ? 4500 : 1500);
+  native.speak(spokenText, language || lang, speakingId);   // last: a refusal may come back at once
 }
 
 /** No voice reported: subtitles and an estimated mouth, so he still "talks". */
@@ -719,7 +719,8 @@ function makeClient() {
     if (state === 'listening') { pendingReply = r; return; }   // never speak into an open mic
     deliver(r);
   });
-  c.on('session.ready', (p) => { setTimeZone(p.tz); setDateLanguage(p.default_language); });   // home zone & date language
+  c.on('page.version', (p) => pageVersion(p.page));
+  c.on('session.ready', (p) => { pageVersion(p.page); setTimeZone(p.tz); setDateLanguage(p.default_language); });   // home zone & date language
   c.on('weather.update', (w) => world.onWeather(w));
   c.on('alarm.update', (a) => alarm.onUpdate(a));
   c.on('announce', (a) => announce(a, performance.now()));   // Home Assistant asks him to say something
@@ -743,6 +744,48 @@ function makeClient() {
   return c;
 }
 let client = makeClient();
+
+// The PC has a newer page (backend/app/page.py): reload it at a quiet moment, without greeting again.
+let myPage = '';
+let reloadTimer = 0;
+const QUIET_KEY = 'zhuzhyk.quietReload';
+function pageVersion(v) {
+  if (!v || (native.isNative && location.host === 'appassets.androidplatform.net')) return;   // the app's own copy
+  clearTimeout(reloadTimer);
+  if (!myPage) myPage = v;
+  if (v !== myPage) reloadWhenQuiet();
+}
+let reloadWaits = '';
+/** What a reload would spoil right now; '' = nothing. */
+function notQuiet() {
+  if (state !== 'idle') return state;
+  if (!greeted) return 'not greeted yet';
+  if (paused) return 'paused';
+  if (voiceBusy() || command || cut) return 'talking';
+  if (listenMode && listenMode !== 'wake') return 'listening';
+  if (performance.now() < talkUntil) return 'a conversation';
+  if (dlgOpen || installing) return 'the update dialog';
+  if (ytProbe) return 'music';
+  if (alarm.state().ringing) return 'the alarm';
+  if (stage.busy) return 'an act';
+  return '';
+}
+function reloadWhenQuiet() {
+  const why = notQuiet();
+  if (why) {
+    if (why !== reloadWaits) native.log('info', `a new page waits: ${why}`);
+    reloadWaits = why;
+    reloadTimer = setTimeout(reloadWhenQuiet, 5000);
+    return;
+  }
+  native.log('info', 'a new page: reloading');
+  fetch('index.html', { cache: 'no-store' }).then((r) => {
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    if (listenMode) native.cancelPcListening();
+    try { sessionStorage.setItem(QUIET_KEY, '1'); } catch {}
+    location.reload();
+  }).catch(() => { reloadTimer = setTimeout(reloadWhenQuiet, 30000); });
+}
 
 /** A word from the house (POST /api/announce): wakes him quietly; waits while he listens, thinks or talks (up to a minute). */
 function announce(a, since) {
@@ -889,10 +932,12 @@ function greet() {
   if (cfg.token) say(justUpdated ? `Ура! Я оновився до версії ${justUpdated}!` : UK.hello, 'uk', 'happy', 'none');
   else subtitle(UK.unauthorized, 'hint');
 }
+let quietStart = false;   // the page reloaded itself: he comes back without a word
+try { quietStart = sessionStorage.getItem(QUIET_KEY) === '1' && !justUpdated; sessionStorage.removeItem(QUIET_KEY); } catch {}
 setTimeout(() => {
   director.live = true;
   if (greeted) return;
-  stage.run(randomEntrance(director.c), greet);
+  stage.run(randomEntrance(director.c), quietStart ? () => { greeted = true; greetPending = false; } : greet);
   setTimeout(() => effects.prepare(), 9000);   // the Matrix glyphs, built in a quiet moment
 }, 500);
 
@@ -941,6 +986,7 @@ if (cfg.debug) {
 
 // test hook (adb/CDP or the browser console): zhuzhyk.act('matrix'), zhuzhyk.fps()
 window.zhuzhyk = {
+  notQuiet,
   act: (name) => { director.reset(); stage.run(ALL_ACTS[name](director.c)); return Object.keys(ALL_ACTS); },
   fps: () => lastFps,
   sleep: () => { director.reset(); stage.cancel(); setState('sleeping'); },
@@ -951,3 +997,4 @@ window.zhuzhyk = {
   update: { check: native.checkUpdate, install: native.installUpdate, pending: native.pendingUpdate,
              dialog: (u, step, why) => showUpdateDialog(u || { version: '9.9.9', notes: '' }, step, why) },   // preview
 };
+window.zhuzhykStarted = true;   // see the watchdog in index.html

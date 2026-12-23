@@ -16,6 +16,9 @@ All notable changes to Zhuzhyk are documented here. The format follows
   копією, яку дає сервер; перші фрази лише вчать їх, як він звучить у кімнаті. `EARS_BARGE`, `EARS_BARGE_DB`.
   He can be interrupted by voice (PC ears only): he goes quiet at once and listens; after a mere noise he finishes
   the sentence. The first phrases only teach the ears how he sounds in the room.
+- 🔄 Сторінка оновлюється сама: коли на ПК з'являється новіша, Жужик перезавантажує її в тиху хвилину й не вітається
+  вдруге. Перезапускати застосунок не треба. Сторінка, що не запустилася, щохвилини пробує знову.
+  The page reloads itself at a quiet moment when the PC has a newer one, without greeting again.
 - 📺 Проба YouTube: попроси музику своїми словами (або коротко: «Жужику, музика») - і він вмикає 6 треків у телевізорі Жужика, а він танцює поруч. Пише в лог
   бекенду старт, кадри/с і чи чує він своє ім'я крізь музику. Ще не функція: релізу з нею немає.
   A YouTube trial: he plays six tracks on his own TV set and dances beside it, measuring start time, fps and

@@ -71,7 +71,7 @@
 
 | type | payload |
 |---|---|
-| `session.ready` | `{"session_id", "language"}` — одразу після підключення |
+| `session.ready` | `{"session_id", "language", "page"}` (`page` — відбиток сторінки; новий приходить як `page.version`, і ТВ тихо перезавантажує її) — одразу після підключення |
 | `pong` | `{}` |
 | `avatar.state` | `{"state", "emotion"}` |
 | `assistant.response` | `AssistantReply` |

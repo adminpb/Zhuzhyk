@@ -38,6 +38,8 @@ from .tts import Speech, TtsUnavailable
 from .usage import Spend, note as spend_note
 from .ntp import RETRY_SECONDS as NTP_RETRY_SECONDS, Ntp
 from .weather import RETRY_SECONDS as WEATHER_RETRY_SECONDS, Weather
+from .page import CHECK_SECONDS as PAGE_CHECK_SECONDS
+from .page import Page
 from .updates import Updates
 from .ears import Ears
 from .house import House
@@ -123,11 +125,14 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
         log.info("voice: %s", f"ElevenLabs {settings.tts_model}" if app.state.speech.enabled else "TV built-in TTS")
         ntp_task = asyncio.create_task(ntp_loop(app)) if app.state.ntp.enabled else None
         weather_task = asyncio.create_task(weather_loop(app)) if app.state.weather.enabled else None
+        app.state.page = Page(frontend if settings.serve_frontend and frontend.is_dir() else None)
+        await asyncio.to_thread(app.state.page.check)
+        page_task = asyncio.create_task(page_loop(app)) if app.state.page.folder else None
         if app.state.house.enabled:
             await app.state.house.refresh(force=True)
             log.info("house: Home Assistant %s, %s entities", settings.ha_url, len(app.state.house.devices))
         yield
-        for task in (ntp_task, weather_task):
+        for task in (ntp_task, weather_task, page_task):
             if task:
                 task.cancel()
         await app.state.voice.close()
@@ -367,6 +372,17 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
                 ok = False
             await asyncio.sleep(settings.ntp_refresh_seconds if ok else NTP_RETRY_SECONDS)
 
+    async def page_loop(request_app: FastAPI) -> None:
+        page: Page = request_app.state.page
+        while True:
+            await asyncio.sleep(PAGE_CHECK_SECONDS)
+            try:
+                if await asyncio.to_thread(page.check):
+                    log.info("a new page %s: the TVs reload it when he is quiet", page.version)
+                    await broadcast(request_app, "page.version", {"page": page.version})
+            except Exception:  # noqa: BLE001 - the loop must outlive any surprise
+                log.exception("page loop")
+
     async def weather_loop(request_app: FastAPI) -> None:
         """Fresh weather now, then every hour; after a failure, again in ten minutes (old data stays meanwhile).
 
@@ -536,7 +552,8 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
 
         # tz / default_language: the TV shows the home's time zone and the calendar in the home's language
         await send("session.ready", {"session_id": s.id, "language": s.language, "tz": settings.timezone,
-                                     "default_language": settings.default_language})
+                                     "default_language": settings.default_language,
+                                     "page": websocket.app.state.page.version})
         snap = websocket.app.state.weather.payload()
         if snap:
             await send("weather.update", snap)   # the TV paints the sky right away, not in up to an hour
