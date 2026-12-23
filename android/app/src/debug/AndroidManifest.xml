@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only in debug builds: can Жужик dance over YouTube on this TV? (DanceProbe) -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <application>
+        <service android:name=".DanceProbe" android:exported="true" />
+    </application>
+</manifest>
