@@ -136,7 +136,10 @@ class Music:
         out = []
         s = self.song
         if s:
-            out.append(f"Зараз грає музика: {s['artist']} — {s['title']}{' (на паузі)' if self.paused else ''}.")
+            out.append(f"Зараз грає музика: {s['artist']} — {s['title']}{' (на паузі)' if self.paused else ''}. "
+                       "Фразу почуто крізь музику, у ній можуть бути помилки: «наступло», «піншу» чи подібне - це "
+                       "«наступна», «іншу». Просять іншу чи наступну пісню без уточнень - одразу next_music, "
+                       "без find_music і без запитань. Пісню, що вже грає, не вмикай наново.")
         names = lambda skipped: list(dict.fromkeys(  # noqa: E731
             f"{h['artist']} — {h['title']}" for h in reversed(self.history) if h.get("skipped") == skipped))[:8]
         if names(True):

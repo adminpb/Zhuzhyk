@@ -338,8 +338,14 @@ class Recording:
         data = r.json()
         text = str(data.get("text") or "").strip()
         if self.mode == "music":   # what came before his name was the song
-            call = called(text)
-            text = call[0] if call else ""
+            log.info("music: the whole phrase is %d chars", len(text))
+            call = called(text, whole=True)
+            if call:
+                text = call[0]
+            elif not (data.get("speaker") or {}).get("name"):   # nobody he knows: a line of the song sounded like his name
+                log.info("music: no name in it")
+                text = ""
+            # a voice he knows called him a second ago: Whisper only lost the name this time
         sp = data.get("speaker") or {}
         rs = self.ears.respeaker
         doa = rs.direction(self.t_speech - 0.3, self.t_end) if rs is not None and self.t_end else None

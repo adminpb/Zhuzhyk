@@ -7,15 +7,20 @@ import re
 # the same ways Whisper mishears it as CALLED in frontend/src/main.js
 NAME = re.compile(r"(?<![а-яіїєґ])(?:жу+[жчш]+[иіеєы]+к|в?ужик|ж?ножику|шу[шж]ик|жуджик)[а-яіїєґ]*|zhuzh\w*", re.I)
 # right after the name, and nothing to wait for. «вимкни» is not here: it may be «вимкни світло»
-SIMPLE = re.compile(r"^[\s,.!?…:;-]*(далі|дальше|наступн[а-яіїєґ]*|стоп|пауза|паузу)(?![а-яіїєґ])", re.I)
+SIMPLE = re.compile(r"^[\s,.!?…:;-]*(далі|дальше|наступ[нл][а-яіїєґ]*|стоп|пауза|паузу)(?![а-яіїєґ])", re.I)
+# «включай іншу пісню», «давай наступний трек»: the same as «далі»
+NEXT = re.compile(r"^[\s,.!?…:;-]*(?:(?:давай|включи|включай|увімкни|вмикай|постав|грай)\s+)?(?:інш|наступ[нл])[а-яіїєґ]*\s+(?:пісн|трек|композиц)", re.I)
 
 
-def called(text: str) -> tuple[str, bool] | None:
-    """(the words from the last time his name is said, it is a simple word to obey at once), or None."""
+def called(text: str, whole: bool = False) -> tuple[str, bool] | None:
+    """(the words from the last time his name is said, it is a simple word to obey at once), or None.
+    whole: the finished phrase, from the first time (people say his name at the end too)."""
     names = list(NAME.finditer(text or ""))
     if not names:
         return None
-    m = names[-1]
+    m = names[0 if whole else -1]
+    if NEXT.match(text[m.end():]):
+        return "Жужику, далі", True
     simple = SIMPLE.match(text[m.end():])
     if simple:
         return f"Жужику, {simple.group(1).lower()}", True
