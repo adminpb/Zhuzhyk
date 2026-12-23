@@ -322,7 +322,9 @@ async def health():
 
 
 @app.post("/transcribe")
-async def transcribe(request: Request, lang: str = "uk"):
+async def transcribe(request: Request, lang: str = "uk", mode: str = ""):
+    """mode: "" = a phrase said to him: whose voice it is, kept for calibration, may improve the print;
+    "once" = the same, but nothing is kept (music in the background); "glance" = only the words, nothing is kept."""
     body = await request.body()
     if not body:
         raise HTTPException(400, "empty body")
@@ -338,7 +340,7 @@ async def transcribe(request: Request, lang: str = "uk"):
     stt = asyncio.create_task(asyncio.to_thread(engine.transcribe, audio, lang))
     speech = await asyncio.to_thread(engine.speech_only, audio)
     speech_s = len(speech) / SR
-    emb_task = asyncio.create_task(asyncio.to_thread(engine.embed, speech)) if speech_s >= MIN_SPEAKER_SECONDS else None
+    emb_task = asyncio.create_task(asyncio.to_thread(engine.embed, speech)) if speech_s >= MIN_SPEAKER_SECONDS and mode != "glance" else None
     text = await stt
     names = _names(text) if text else []
     if names and (len(names) >= 2 or speech_s < 0.35):
@@ -352,15 +354,17 @@ async def transcribe(request: Request, lang: str = "uk"):
         emb = await emb_task
         uid = engine.remember(emb, speech_s)
         name, score, scores = engine.identify(emb)
-        if name and text and score >= MATCH_THRESHOLD + ADAPT_MARGIN and speech_s >= GOOD_SAMPLE_SECONDS:
+        if not mode and name and text and score >= MATCH_THRESHOLD + ADAPT_MARGIN and speech_s >= GOOD_SAMPLE_SECONDS:
             background(engine.add_samples, name, [emb], note=f"adapted voice '{name}'")
-    log.info("transcribe %.1fs audio (%.1fs speech) in %dms: %d chars, speaker=%s score=%.2f all=%s",
-             duration, speech_s, (time.time() - t0) * 1000, len(text), name, score,
-             {k: round(v, 2) for k, v in scores.items()})
+    if mode != "glance":   # one a second while music plays
+        log.info("transcribe %.1fs audio (%.1fs speech) in %dms: %d chars, speaker=%s score=%.2f all=%s",
+                 duration, speech_s, (time.time() - t0) * 1000, len(text), name, score,
+                 {k: round(v, 2) for k, v in scores.items()})
     best = max(scores, key=scores.get) if scores else None
-    background(engine.keep_clip, body, {
-        "uid": uid, "speech": round(speech_s, 2), "chars": len(text), "name": name,
-        "scores": {k: round(v, 3) for k, v in scores.items()}})
+    if not mode:
+        background(engine.keep_clip, body, {
+            "uid": uid, "speech": round(speech_s, 2), "chars": len(text), "name": name,
+            "scores": {k: round(v, 3) for k, v in scores.items()}})
     return {"text": text, "language": lang, "duration": round(duration, 2), "speech": round(speech_s, 2),
             "utterance_id": uid,
             # best: the closest known voice even below the threshold (the backend uses it for conversation continuity)

@@ -14,6 +14,9 @@ microphone opens, and tells the page which way each phrase came from (EARS_TV_DO
 While ZHUZHYK talks the ears stay open for one thing: somebody interrupting him (barge.py, EARS_BARGE). Then the
 page hears stt.barge at once and goes quiet, and the phrase is recorded from half a second before.
 
+While songs play on the TV (ears.music) it waits for one thing, his name: the last four seconds are looked through
+every second (calls.py), everything else is thrown away unheard, nothing is kept on the disk.
+
 Run:   ears\\.venv\\Scripts\\python ears\\ears.py      (settings: EARS_* variables, see the README)
 """
 
@@ -39,6 +42,7 @@ import sounddevice as sd
 import websockets
 
 from barge import Barge
+from calls import called
 from respeaker import ReSpeaker, in_range, parse_range
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -56,6 +60,8 @@ WAKE_MIN_VOICED_FRAMES = 20    # asleep: at least 400 ms of voice
 FOLLOW_MS = 6000               # the answer window after a question
 NO_SPEECH_MS = 7000
 MAX_SPEECH_MS = 15000
+MUSIC_WINDOW_FRAMES = 200      # 4 s looked through for his name while music plays
+MUSIC_STEP = 0.9               # seconds between two looks
 
 log = logging.getLogger("ears")
 
@@ -207,7 +213,7 @@ class Recording:
 
     def __init__(self, ears: "Ears", mode: str, lang: str, heard: list[np.ndarray] | None = None) -> None:
         self.ears, self.mode, self.lang = ears, mode, lang
-        self.heard = heard   # mode barge: the phrase has begun already, this is its start
+        self.heard = heard   # modes barge, music: the phrase has begun already, this is its start
         self.stop_requested = False
         self.cancelled = False
         self.clock_reset = False
@@ -251,7 +257,8 @@ class Recording:
             started, t_speech = True, t0
             speech.extend(self.heard)
             noise = min(noise, ears.ambient or MIN_TALK_RMS / 3)   # the last seconds were his own voice
-            await self.emit("stt.barge")
+            if self.mode == "barge":
+                await self.emit("stt.barge")
         else:
             await self.emit("stt.ready", {"mode": self.mode})
         log.info("listening %s (noise rms=%.0f)", self.mode, noise)
@@ -305,7 +312,7 @@ class Recording:
                 if self.mode == "barge" and voiced < MIN_VOICED_FRAMES and not self.stop_requested:
                     await self.error(7, "nobody was talking")   # the page lets him finish
                     return None
-                if voiced < (WAKE_MIN_VOICED_FRAMES if wake else MIN_VOICED_FRAMES) and not self.stop_requested:
+                if self.mode != "music" and voiced < (WAKE_MIN_VOICED_FRAMES if wake else MIN_VOICED_FRAMES) and not self.stop_requested:
                     started, voiced, loud, quiet = False, 0, 0, 0   # a click or a cough: keep waiting
                     speech.clear()
                     continue
@@ -319,8 +326,7 @@ class Recording:
     async def upload(self, pcm: np.ndarray) -> None:
         t = time.monotonic()
         try:
-            r = await self.ears.http.post(f"{BACKEND}/api/stt?lang={quote(self.lang)}", content=wav(pcm),
-                                          headers={"Authorization": f"Bearer {TOKEN}", "Content-Type": "audio/wav"})
+            r = await self.ears.transcribe(pcm, self.lang, "once" if self.mode == "music" else "")
         except httpx.HTTPError as e:
             return await self.error(-503, f"pc stt unreachable: {e}")
         log.info("upload %d KB -> HTTP %d in %d ms", len(pcm) * 2 // 1024, r.status_code, (time.monotonic() - t) * 1000)
@@ -331,6 +337,9 @@ class Recording:
                                     f"pc stt HTTP {r.status_code}")
         data = r.json()
         text = str(data.get("text") or "").strip()
+        if self.mode == "music":   # what came before his name was the song
+            call = called(text)
+            text = call[0] if call else ""
         sp = data.get("speaker") or {}
         rs = self.ears.respeaker
         doa = rs.direction(self.t_speech - 0.3, self.t_end) if rs is not None and self.t_end else None
@@ -358,11 +367,67 @@ class Ears:
         self.barge = Barge(ROOT / "data" / "ears" / "echo.json", BARGE_DB) if BARGE else None
         self._ref: Resampler | None = None
         self.lang = "uk"
+        self.window: deque[np.ndarray] = deque(maxlen=MUSIC_WINDOW_FRAMES)
+        self.muted_until = 0.0   # he talks himself: his own name there is not a call
+        self.music: asyncio.Task | None = None
+
+    async def transcribe(self, pcm: np.ndarray, lang: str, mode: str = "") -> httpx.Response:
+        return await self.http.post(f"{BACKEND}/api/stt?lang={quote(lang)}&mode={mode}", content=wav(pcm),
+                                    headers={"Authorization": f"Bearer {TOKEN}", "Content-Type": "audio/wav"})
+
+    async def listen_over_music(self) -> None:
+        """Songs play: look for his name in the last seconds, again and again."""
+        looks = calls = 0
+        log.info("music: waiting for his name only")
+        try:
+            while True:
+                await asyncio.sleep(MUSIC_STEP)
+                if self.rec is not None or time.monotonic() < self.muted_until:
+                    self.window.clear()   # heard already, or it is his own voice
+                    continue
+                if len(self.window) < 50:
+                    continue
+                heard = list(self.window)
+                try:
+                    r = await self.transcribe(np.concatenate(heard), self.lang, "glance")
+                    text = str(r.json().get("text") or "") if r.status_code == 200 else ""
+                except (httpx.HTTPError, ValueError):
+                    continue
+                looks += 1
+                call = called(text)
+                if call is None or self.rec is not None or time.monotonic() < self.muted_until:
+                    continue
+                calls += 1
+                self.window.clear()
+                words, simple = call
+                if simple:   # «Жужику, далі»: done at once
+                    log.info("music: called with a simple word")
+                    await self.send_event("stt.result", {"text": words, "utterance_id": None, "speaker": {}})
+                else:        # the page pauses the song, and the rest of the phrase is heard in quiet
+                    log.info("music: called")
+                    await self.send_event("music.called", {})
+                    self.start(Recording(self, "music", self.lang, heard))
+        finally:
+            log.info("music is over: looked %d times, called %d", looks, calls)
+
+    def music_mode(self, on: bool) -> None:
+        if on == (self.music is not None):
+            return
+        self.window.clear()
+        if on:
+            if self.rec is not None and self.rec.mode in ("wake", "room"):
+                self.rec.cancelled = self.rec.stop_requested = True
+            self.music = asyncio.create_task(self.listen_over_music())
+        else:
+            self.music.cancel()
+            self.music = None
 
     async def pump(self) -> None:
         """Every frame: into the pre-roll and the noise history, and to a running recording."""
         while True:
             f = await self.mic.frames.get()
+            if self.music is not None:
+                self.window.append(f)
             if self._reader is not None:
                 self._reader.put_nowait(f)
             else:
@@ -378,6 +443,7 @@ class Ears:
                     if hit:
                         log.info("somebody interrupts him (%.1f dB over his voice, rms=%.0f)", self.barge.top, self.recent_rms[-1])
                         self.barge.abort()
+                        self.muted_until = 0.0
                         self.start(Recording(self, "barge", self.lang, list(self.preroll)))
 
     async def next_frame(self) -> np.ndarray:
@@ -393,6 +459,14 @@ class Ears:
 
     def command(self, type_: str, payload: dict) -> None:
         rec = self.rec
+        if type_ == "ears.music":
+            self.music_mode(bool(payload.get("on")))
+            return
+        if type_ == "ears.handsfree_off":
+            self.muted_until = time.monotonic() + 60
+        elif type_ == "ears.spoken":
+            self.window.clear()
+            self.muted_until = time.monotonic() + 0.9   # the room's echo
         if type_ in ("ears.ref", "ears.speaking", "ears.spoken"):
             self.his_voice(type_, payload)
             return
@@ -457,6 +531,7 @@ class Ears:
         self.task = asyncio.create_task(go())
 
     def cancel_all(self) -> None:
+        self.music_mode(False)
         if self.rec is not None:
             self.rec.cancelled = self.rec.stop_requested = True
 

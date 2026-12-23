@@ -101,11 +101,11 @@ class Voice:
         if self._http:
             await self._http.aclose()
 
-    async def transcribe(self, wav: bytes, lang: str) -> dict:
+    async def transcribe(self, wav: bytes, lang: str, mode: str = "") -> dict:
         if not self._http:
             raise VoiceUnavailable("VOICE_URL is not set")
         try:
-            r = await self._http.post(f"{self.base_url}/transcribe", params={"lang": lang}, content=wav,
+            r = await self._http.post(f"{self.base_url}/transcribe", params={"lang": lang, "mode": mode}, content=wav,
                                       headers={"Content-Type": "audio/wav"})
         except httpx.HTTPError as e:
             raise VoiceUnavailable(str(e)) from e
