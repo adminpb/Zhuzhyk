@@ -1,5 +1,5 @@
 // A trial, not a feature: does YouTube's embedded player work inside Жужик's page on this very TV?
-// Say «Жужику, пробний плеєр» (browser: ?ytprobe). It plays a few tracks for STEP_MS each and measures how fast
+// Say «Жужику, музика» or «Жужику, ютюб» (browser: ?ytprobe). It plays a few tracks for STEP_MS each and measures how fast
 // they start, which ones refuse to be embedded, his fps next to the video, and whether his name is heard over music.
 // Every line goes to the TV log and, as a request for a file that does not exist, to the backend's access log:
 //   docker logs zhuzhyk-backend | grep ytprobe
@@ -195,7 +195,7 @@ export function startProbe(env) {
     env.onClose();
   }
 
-  title.textContent = 'Пробний плеєр: завантажую…';
+  title.textContent = 'Музика: завантажую…';
   report(`start webview=${env.info.webview || '-'} model=${env.info.model || '-'}`);
   function onMessage(e) {
     if (e.source !== frame.contentWindow || !e.data?.yt) return;

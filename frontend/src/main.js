@@ -370,6 +370,12 @@ native.on('stt.processing', () => {
 const CALLED = /(^|[^а-яіїєґ])(жу+[жчш]+[иіеєы]+к|в?ужик|ж?ножику|шу[шж]ик|жуджик)|zhuzh|zhuzhyk/i;
 // a bare «Дякую.» needs no answer, and Whisper makes it up out of silence: without his name it is not for him
 const THANKS = /^\s*(дякую|дякуємо|спасибі|спасибо|дяка)[\s.,!…]*$/i;
+// «Жужику, музика», «Жужику, ютюб», «увімкни музику»: the whole phrase, so talk about music still goes to him
+const PLAYER = /^(?:(?:у?вімкни|включи|постав|запусти|відкрий|давай) )?(?:музик[ауо]|ють?[юу]б|you ?tube)(?: будь ласка)?$/;
+function wantsPlayer(text) {
+  const words = text.toLowerCase().replace(/[^\p{L}'’]+/gu, ' ').trim();
+  return PLAYER.test(words.replace(CALLED, ' ').replace(/^\s*[ую]?\s+/, '').trim());
+}
 native.on('stt.result', ({ text, utterance_id, speaker, doa, from_tv: fromTv }) => {
   face.voice = 0; face.hearing = false;
   const mode = listenMode;
@@ -398,9 +404,9 @@ native.on('stt.result', ({ text, utterance_id, speaker, doa, from_tv: fromTv }) 
       return;
     }
   }
-  if (!ytProbe && /(пробн|тестов)\S* пле[єе]р/i.test(text)) {
+  if (wantsPlayer(text)) {
     if (state === 'listening') setState('idle');
-    openYtProbe();
+    openYtProbe();   // does nothing when it is open already
     return;
   }
   if (text && from) native.log('info', `heard${from}: «${text.slice(0, 80)}»`);
