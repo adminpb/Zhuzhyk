@@ -1,0 +1,51 @@
+<!doctype html>
+<!-- Жужик's YouTube player. YouTube refuses to play most music on a page opened by a bare IP address (error 150),
+     and the TV opens Жужик as http://192.168.x.x. This page has a name, so he shows it in a frame.
+     It knows nothing about the house: the parent sends commands, it reports what the player does.
+       in:  {yt: 'load', id} | {yt: 'play' | 'pause' | 'stop'} | {yt: 'volume', value: 0..100}
+       out: {yt: 'ready' | 'state' | 'error' | 'blocked' | 'volume' | 'failed', data} -->
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="robots" content="noindex">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>Жужик: плеєр</title>
+  <style>html, body { margin: 0; height: 100%; background: #000; overflow: hidden; } iframe { display: block; border: 0; }</style>
+</head>
+<body>
+  <div id="p"></div>
+  <script>
+    'use strict';
+    var player = null;
+    function tell(type, data) { if (parent !== window) parent.postMessage({ yt: type, data: data }, '*'); }
+    window.onYouTubeIframeAPIReady = function () {
+      var p = new YT.Player('p', {
+        width: '100%', height: '100%',
+        playerVars: { controls: 0, disablekb: 1, playsinline: 1, rel: 0, origin: location.origin },
+        events: {
+          onReady: function () { player = p; p.getIframe().tabIndex = -1; tell('ready'); },
+          onStateChange: function (e) { tell('state', e.data); },
+          onError: function (e) { tell('error', e.data); },
+          onAutoplayBlocked: function () { tell('blocked'); }
+        }
+      });
+    };
+    addEventListener('message', function (e) {
+      var m = e.data;
+      if (e.source !== parent || !m || !player) return;
+      if (m.yt === 'load' && /^[\w-]{11}$/.test(m.id)) player.loadVideoById(m.id);
+      else if (m.yt === 'play') player.playVideo();
+      else if (m.yt === 'pause') player.pauseVideo();
+      else if (m.yt === 'stop') player.stopVideo();
+      else if (m.yt === 'volume') {
+        player.setVolume(Math.max(0, Math.min(100, Number(m.value) || 0)));
+        setTimeout(function () { tell('volume', player.getVolume()); }, 500);
+      }
+    });
+    var s = document.createElement('script');
+    s.src = 'https://www.youtube.com/iframe_api';
+    s.onerror = function () { tell('failed', 'iframe_api'); };
+    document.head.appendChild(s);
+  </script>
+</body>
+</html>
