@@ -11,12 +11,16 @@ is always at hand. Without a microphone this program stays disconnected and the 
 On a ReSpeaker USB Mic Array (respeaker.py) it also sets the chip's sound processing (EARS_DSP) whenever the
 microphone opens, and tells the page which way each phrase came from (EARS_TV_DOA, EARS_TV_FILTER).
 
+While ZHUZHYK talks the ears stay open for one thing: somebody interrupting him (barge.py, EARS_BARGE). Then the
+page hears stt.barge at once and goes quiet, and the phrase is recorded from half a second before.
+
 Run:   ears\\.venv\\Scripts\\python ears\\ears.py      (settings: EARS_* variables, see the README)
 """
 
 from __future__ import annotations
 
 import asyncio
+import base64
 import io
 import json
 import logging
@@ -34,6 +38,7 @@ import numpy as np
 import sounddevice as sd
 import websockets
 
+from barge import Barge
 from respeaker import ReSpeaker, in_range, parse_range
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -83,6 +88,9 @@ MIN_SPEECH_RMS = float(setting("EARS_MIN_WAKE_RMS", "220"))   # asleep: only cle
 DSP_PRESET = setting("EARS_DSP", "quiet")                 # the ReSpeaker's processing: quiet (no noise suppression) | factory
 TV_DOA = parse_range(setting("EARS_TV_DOA", ""))          # where the TV is, as the array hears it: "130-185" degrees
 TV_FILTER = setting("EARS_TV_FILTER", "0") == "1"          # 1: phrases from there without his name are the TV's
+
+BARGE = setting("EARS_BARGE", "1") != "0"                 # 0: nobody can interrupt him by voice
+BARGE_DB = float(setting("EARS_BARGE_DB", "4.2"))         # lower: quieter voices stop him, and so do more noises
 
 
 # ---------------------------------------------------------------- microphone
@@ -197,8 +205,9 @@ def wav(pcm: np.ndarray) -> bytes:
 class Recording:
     """VoiceRecorder.kt's record() + upload(), on the always-open microphone."""
 
-    def __init__(self, ears: "Ears", mode: str, lang: str) -> None:
+    def __init__(self, ears: "Ears", mode: str, lang: str, heard: list[np.ndarray] | None = None) -> None:
         self.ears, self.mode, self.lang = ears, mode, lang
+        self.heard = heard   # mode barge: the phrase has begun already, this is its start
         self.stop_requested = False
         self.cancelled = False
         self.clock_reset = False
@@ -238,7 +247,13 @@ class Recording:
         started = False
         t0 = time.monotonic()
         t_speech = 0.0
-        await self.emit("stt.ready", {"mode": self.mode})
+        if self.heard is not None:
+            started, t_speech = True, t0
+            speech.extend(self.heard)
+            noise = min(noise, ears.ambient or MIN_TALK_RMS / 3)   # the last seconds were his own voice
+            await self.emit("stt.barge")
+        else:
+            await self.emit("stt.ready", {"mode": self.mode})
         log.info("listening %s (noise rms=%.0f)", self.mode, noise)
         while not self.cancelled:
             if self.clock_reset:
@@ -287,6 +302,9 @@ class Recording:
             spoke = (time.monotonic() - t_speech) * 1000
             if quiet >= (WAKE_END_SILENCE_FRAMES if self.mode == "wake" else END_SILENCE_FRAMES) or self.stop_requested \
                     or spoke > MAX_SPEECH_MS:
+                if self.mode == "barge" and voiced < MIN_VOICED_FRAMES and not self.stop_requested:
+                    await self.error(7, "nobody was talking")   # the page lets him finish
+                    return None
                 if voiced < (WAKE_MIN_VOICED_FRAMES if wake else MIN_VOICED_FRAMES) and not self.stop_requested:
                     started, voiced, loud, quiet = False, 0, 0, 0   # a click or a cough: keep waiting
                     speech.clear()
@@ -337,6 +355,9 @@ class Ears:
         self.recent_rms: deque[float] = deque(maxlen=NOISE_FRAMES)
         self.ambient = 0.0
         self._reader: asyncio.Queue[np.ndarray] | None = None
+        self.barge = Barge(ROOT / "data" / "ears" / "echo.json", BARGE_DB) if BARGE else None
+        self._ref: Resampler | None = None
+        self.lang = "uk"
 
     async def pump(self) -> None:
         """Every frame: into the pre-roll and the noise history, and to a running recording."""
@@ -347,6 +368,17 @@ class Ears:
             else:
                 self.preroll.append(f)
                 self.recent_rms.append(rms(f))
+                if self.barge is not None and self.barge.active:
+                    try:
+                        hit = self.barge.feed(f)
+                    except Exception:  # noqa: BLE001 - he talks on, the ears must live
+                        log.exception("barge-in failed")
+                        self.barge.abort()
+                        continue
+                    if hit:
+                        log.info("somebody interrupts him (%.1f dB over his voice, rms=%.0f)", self.barge.top, self.recent_rms[-1])
+                        self.barge.abort()
+                        self.start(Recording(self, "barge", self.lang, list(self.preroll)))
 
     async def next_frame(self) -> np.ndarray:
         return await self._reader.get()
@@ -361,7 +393,13 @@ class Ears:
 
     def command(self, type_: str, payload: dict) -> None:
         rec = self.rec
+        if type_ in ("ears.ref", "ears.speaking", "ears.spoken"):
+            self.his_voice(type_, payload)
+            return
         if type_ == "ears.listen":
+            self.lang = str(payload.get("lang") or "uk")
+            if self.barge is not None:
+                self.barge.abort()
             mode = payload.get("mode") if payload.get("mode") in ("push", "follow", "wake", "room") else "push"
             if rec is not None:
                 if not rec.cancelled and mode != rec.mode and rec.mode != "push":
@@ -383,6 +421,27 @@ class Ears:
             log.info("hands-free listening closed: ZHUZHYK speaks")
             rec.cancelled = rec.stop_requested = True
             asyncio.ensure_future(self.send_event("stt.end", {"mode": rec.mode, "closed": True}))
+
+    def his_voice(self, type_: str, payload: dict) -> None:
+        """What he is about to say (ears.ref), when the TV starts playing it and when it is over."""
+        b = self.barge
+        if b is None:
+            return
+        if type_ == "ears.ref":
+            if payload.get("rate"):
+                b.abort()
+                b.ref_begin()
+                self._ref = Resampler(int(payload["rate"]))
+            if payload.get("pcm") and self._ref is not None:
+                x = np.frombuffer(base64.b64decode(payload["pcm"]), dtype="<i2").astype(np.float32)
+                b.ref_add(self._ref(x))
+        elif type_ == "ears.speaking":
+            if self.rec is None and not b.start(bool(payload.get("strict"))):
+                log.info("he speaks without a copy of his voice (the TV's own?): no interrupting")
+        else:
+            lesson = b.stop()
+            if lesson is not None:
+                asyncio.ensure_future(asyncio.to_thread(b.learn, *lesson))
 
     def start(self, rec: Recording) -> None:
         self.rec = rec

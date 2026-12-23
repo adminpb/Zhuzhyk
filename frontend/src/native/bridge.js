@@ -84,6 +84,11 @@ export function speak(text, lang, id) {
   speechSynthesis.speak(u);
 }
 
+/** His voice begins / ends on the TV: the PC mic listens for somebody interrupting him (stt.barge).
+ *  strict: he was cut short by a noise a moment ago, so it takes a clearer voice now. */
+export function voiceStarted(strict) { if (pcMic) pcMic.send('mic.speaking', { strict: !!strict }); }
+export function voiceEnded() { if (pcMic) pcMic.send('mic.spoken'); }
+
 export function stopSpeaking() {
   if (N) N.stopSpeaking();
   else if ('speechSynthesis' in window) speechSynthesis.cancel();

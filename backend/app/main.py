@@ -391,7 +391,12 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
             await asyncio.sleep(settings.weather_refresh_seconds if ok else WEATHER_RETRY_SECONDS)
 
     def situation_note(payload: dict) -> str:
-        """What the TV knows about the moment: ZHUZHYK was asleep and this voice woke him."""
+        """What the TV knows about the moment: ZHUZHYK was asleep and this voice woke him, or it interrupted him."""
+        cut = payload.get("interrupted")
+        if isinstance(cut, str) and cut.strip():
+            said = " ".join(cut.split()).replace("«", "").replace("»", "")[-200:]
+            return (f"Тебе щойно перебили: з попередньої відповіді прозвучало лише до слів «{said}», решти не чули. "
+                    "Відповідай на нове; до недоказаного вертайся, тільки якщо попросять або це справді важливо.")
         try:
             slept = float(payload.get("woke_after_min") or 0)
         except (TypeError, ValueError):
@@ -470,6 +475,7 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
         except TtsUnavailable as e:
             log.info("speak: TV voice instead (%s)", e)
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "tts unavailable") from e
+        frames = request.app.state.ears.copy_voice(frames)   # to know his own voice when somebody interrupts him
         return StreamingResponse(frames, media_type="application/x-zhuzhyk-speech",
                                  headers={"X-Zhuzhyk-Pitch": f"{request.app.state.speech.pitch:.3f}"})
 

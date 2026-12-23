@@ -4,12 +4,18 @@ The ears program keeps one WebSocket to /ws/ears. A TV page that wants to listen
 backend hands it to the ears, which record one phrase, transcribe it through /api/stt and report the same
 stt.* events the TV app's own recorder emits. Those come back here as mic.event and go to the page that asked,
 so the page cannot tell which microphone heard the phrase. Without the ears every page uses the TV mic.
+
+Interrupting ZHUZHYK (ears/barge.py): the ears get a copy of his voice on its way to the TV (copy_voice), and the
+page tells them when it starts and ends (mic.speaking, mic.spoken).
 """
 
 from __future__ import annotations
 
 import asyncio
+import base64
+import json
 import logging
+from collections.abc import AsyncIterator
 from typing import Any
 
 from fastapi import WebSocket
@@ -18,7 +24,11 @@ from .contract import Envelope
 
 log = logging.getLogger("zhuzhyk.ears")
 
-_COMMANDS = {"mic.listen": "listen", "mic.stop": "stop", "mic.cancel": "cancel", "mic.handsfree_off": "handsfree_off"}
+_COMMANDS = {"mic.listen": "listen", "mic.stop": "stop", "mic.cancel": "cancel", "mic.handsfree_off": "handsfree_off",
+             "mic.speaking": "speaking", "mic.spoken": "spoken"}
+_REF_BYTES = 96_000   # his voice goes to the ears in pieces of this size
+
+_tasks: set[asyncio.Task] = set()   # copies still on their way (asyncio keeps only weak references)
 
 
 async def _send(sock: WebSocket | None, type_: str, payload: dict[str, Any]) -> bool:
@@ -70,6 +80,9 @@ class Ears:
                 await self._fail(page)
                 return True
             self.owner = page
+        elif cmd == "speaking":   # whoever interrupts him talks to this page
+            self.owner = page
+            await _send(self.sock, "ears.speaking", {"strict": bool(payload.get("strict"))})
         elif page is self.owner:   # another page cannot stop someone else's recording
             await _send(self.sock, f"ears.{cmd}", {})
         return True
@@ -79,6 +92,37 @@ class Ears:
         type_ = str(payload.get("type") or "")
         if type_.startswith("stt.") and not await _send(self.owner, "mic.event", payload):
             self.owner = None
+
+    async def copy_voice(self, frames: AsyncIterator[bytes]) -> AsyncIterator[bytes]:
+        """His voice (the frames of app/tts.py) unchanged, with a copy for the ears. The TV never waits for them."""
+        if self.sock is None:
+            async for chunk in frames:
+                yield chunk
+            return
+        queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+
+        async def pass_on() -> None:
+            while (p := await queue.get()) is not None:
+                if not await _send(self.sock, "ears.ref", p):
+                    return
+
+        task = asyncio.create_task(pass_on())
+        buf = b""
+        try:
+            async for chunk in frames:
+                buf += chunk
+                while len(buf) >= 5 and len(buf) >= 5 + (n := int.from_bytes(buf[1:5], "big")):
+                    kind, body, buf = buf[:1], buf[5:5 + n], buf[5 + n:]
+                    if kind == b"F":
+                        queue.put_nowait({"rate": json.loads(body)["rate"]})
+                    elif kind == b"A":
+                        for i in range(0, len(body), _REF_BYTES):
+                            queue.put_nowait({"pcm": base64.b64encode(body[i:i + _REF_BYTES]).decode()})
+                yield chunk
+        finally:
+            queue.put_nowait(None)
+            _tasks.add(task)
+            task.add_done_callback(_tasks.discard)
 
     async def page_gone(self, page: WebSocket) -> None:
         if page is self.owner:

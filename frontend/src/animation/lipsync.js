@@ -69,6 +69,14 @@ export class LipSync {
     this.base = null;
   }
 
+  /** How much of the phrase has been heard by now, 0..1. */
+  progress(now = performance.now()) {
+    if (!this.track || !this.track.length) return 0;
+    if (this.timing) return this.timing.filter(([, s]) => this.base + s < now).length / this.timing.length;
+    const t0 = this.track[0].t0;
+    return Math.min(1, Math.max(0, (now - t0) / Math.max(1, this.track[this.track.length - 1].t1 - t0)));
+  }
+
   /** Exact letter timings from ZHUZHYK's own voice (ms from the start of the audio); may arrive before start(). */
   timed(chars, starts, ends) {
     if (!this.timing) this.timing = [];

@@ -41,6 +41,9 @@ jobs:
       - name: Updater syntax
         run: python -m py_compile updater/updater.py
 
+      - name: Ears tests
+        run: pip install -q numpy && python -m pytest -q ears/test_barge.py
+
       - uses: actions/setup-node@v5
         with:
           node-version: "22"

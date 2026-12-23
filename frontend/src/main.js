@@ -213,7 +213,7 @@ const timeSync = createTimeSync(() => client, (level, msg) => native.log(level, 
 function startListening() {
   touch(true);
   if ((cfg.micMode === 'off' && !native.hasPcMic()) || !native.canListen()) { subtitle(UK.noMic, 'hint', 4000); return; }
-  clearTimeout(speakFallback); speakingId = null;   // a late TTS start must not flip him to "speaking"
+  clearTimeout(speakFallback); speakingId = null; cut = null;   // a late TTS start must not flip him to "speaking"
   native.stopSpeaking();
   lips.stop();
   setState('listening');
@@ -239,13 +239,14 @@ function startFollow() {
   native.listen(lang, 'follow');
 }
 
-function sendText(text, utteranceId = null, speaker = null) {
+function sendText(text, utteranceId = null, speaker = null, heardOfMe = '') {
   if (!text) return;
   touch(true);
   pendingReply = null;   // the new words replace an answer nobody heard
   subtitle(speaker ? `${speaker}: ${text}` : text, 'user');
   if (!client.connected) { setState('idle'); face.setEmotion('concerned', 3); subtitle(UK.offline, 'hint', 5000); return; }
-  client.sendText(text, { utterance_id: utteranceId, woke_after_min: wokeAfterMin > 0.5 ? Math.round(wokeAfterMin) : 0 });
+  client.sendText(text, { utterance_id: utteranceId, woke_after_min: wokeAfterMin > 0.5 ? Math.round(wokeAfterMin) : 0,
+    interrupted: heardOfMe.slice(-200) });
   wokeAfterMin = 0;
   setState('thinking');
   face.gesture('look_up');
@@ -273,7 +274,80 @@ function ownEcho(text) {
   return w.length > 0 && w.filter((x) => lastSaid.words.has(x)).length / w.length >= 0.6;
 }
 
+// Interrupted (the PC mic hears a voice over his own, ears/barge.py): he goes quiet at once and listens. What was
+// said and what is left, until the phrase is recognized: a noise instead of words, and he finishes his thought.
+let cut = null;              // { said, rest, language, command, asked, tries }
+let resumes = 0;             // how many times this answer was picked up again
+const HUSH = /^(?:(?:стоп|досить|тихо|тихіше|цить|годі|замовкни|помовч|мовчи|зачекай|чекай|хвилинку|все|усе|ша) ?)+$/;
+const plainWords = (t) => t.toLowerCase().replace(/[^\p{L}'’]+/gu, ' ').trim();
+
+native.on('stt.barge', () => {
+  if (state === 'idle' && performance.now() - lastSaid.at < 1500) {   // just as he finished: simply listen
+    listenMode = 'barge'; asked = false;
+    setState('listening'); subtitle(UK.listening, 'hint');
+    return;
+  }
+  if (state !== 'speaking') { native.cancelPcListening(); return; }
+  const i = Math.floor(lips.progress() * spokenText.length);
+  let from = 0;   // the start of the sentence he was in
+  for (const m of spokenText.matchAll(/[.!?…]+[\s»"')]+/g)) if (m.index + m[0].length <= i) from = m.index + m[0].length;
+  cut = { said: spokenText.slice(0, i), rest: spokenText.slice(from), language: lang, command, asked };
+  native.log('info', `interrupted at ${i}/${spokenText.length}`);
+  clearTimeout(speakFallback); speakingId = null; talkingSince = 0; command = null; asked = false;
+  lastSaid.at = performance.now();
+  native.stopSpeaking();
+  lips.stop(); face.mouth = null;
+  listenMode = 'barge';
+  setState('listening');
+  face.gesture('look_up');
+  subtitle(UK.listening, 'hint');
+  touch();
+});
+
+/** The words of an interrupting phrase, without the ones of his own that the mic caught before he went quiet. */
+function withoutEcho(text) {
+  const parts = text.split(/\s+/);
+  let n = 0;
+  while (n < parts.length && n < 5 && !CALLED.test(parts[n]) && wordsOf(parts[n]).every((w) => lastSaid.words.has(w))) n++;
+  return parts.slice(n).join(' ');
+}
+
+/** It was a noise or his own echo: he goes on from the sentence he was in. */
+function resumeSpeech() {
+  const c = cut;
+  cut = null;
+  listenMode = null;
+  setState('idle');
+  if (!c || resumes >= 2 || !c.rest.trim()) {   // a noisy moment: enough of trying
+    hideSubtitle(1500);
+    if (c && c.command) obey(c.command);
+    return;
+  }
+  command = c.command; asked = c.asked;
+  const n = resumes + 1;
+  say(c.rest, c.language, null, null);
+  resumes = n;
+}
+
+/** What the person said when they interrupted him. */
+function interrupted(text, utteranceId, speaker) {
+  const c = cut, words = withoutEcho(text);
+  if (!words) { native.log('info', 'interrupted by nothing: he goes on'); resumeSpeech(); return; }
+  cut = null;
+  talkUntil = performance.now() + TALK_WINDOW_MS;
+  if (c && c.command && c.command !== 'sleep') obey(c.command);   // asked for earlier, and he had already agreed
+  setState('idle');
+  if (ytProbe && ytProbe.voice(words, true)) return;
+  if (HUSH.test(plainWords(words).replace(CALLED, ' ').replace(/\s+/g, ' ').trim())) {
+    subtitle(words, 'user'); hideSubtitle(2500); face.gesture('nod');
+    return;
+  }
+  if (wantsPlayer(words)) { openYtProbe(); return; }
+  sendText(words, utteranceId, speaker, c ? c.said : '');
+}
+
 function say(text, language, emotion, gesture) {
+  resumes = 0;
   speakingId = `u${Date.now()}`;
   talkingSince = performance.now();
   lastSaid = { words: new Set(wordsOf(text)), at: performance.now() };
@@ -302,6 +376,7 @@ function speakSilently() {
 
 function finishSpeaking() {
   clearTimeout(speakFallback);
+  native.voiceEnded();
   talkingSince = 0;
   lastSaid.at = performance.now();
   earRestUntil = Math.max(earRestUntil, performance.now() + 900);   // the speaker's tail and the room's echo
@@ -331,9 +406,10 @@ function obey(cmd) {
 }
 
 // native / browser speech events
-native.on('tts.start', ({ id }) => {
+native.on('tts.start', ({ id, cloud }) => {
   if (id !== speakingId || state === 'listening') return;
   clearTimeout(speakFallback);
+  if (cloud) native.voiceStarted(resumes > 0);   // the PC has a copy of this voice: he can be interrupted
   setState('speaking');
   lips.start(spokenText);
 });
@@ -381,6 +457,7 @@ native.on('stt.result', ({ text, utterance_id, speaker, doa, from_tv: fromTv }) 
   const mode = listenMode;
   listenMode = null;
   text = (text || '').trim();
+  if (mode === 'barge') { interrupted(text, utterance_id || null, (speaker && speaker.name) || null); return; }
   const from = Number.isInteger(doa) ? ` [${doa}°${fromTv ? ', TV side' : ''}]` : '';   // the PC mic's direction
   if (text && ownEcho(text)) {   // his own voice came back through the mic
     native.log('info', `heard my own voice: «${text.slice(0, 60)}»`);
@@ -417,6 +494,7 @@ native.on('stt.error', ({ code, message }) => {
   native.log('warn', `stt error ${code} ${message} (${listenMode})`);
   const mode = listenMode;
   listenMode = null;
+  if (mode === 'barge' && (code === 6 || code === 7)) { resumeSpeech(); return; }
   if (mode === 'wake') {
     if (state === 'sleeping') scheduleWake(code === 7 ? 500 : Math.min(60000, 3000 * 2 ** wakeFails++));
     else if (code !== 7) earRestUntil = performance.now() + Math.min(60000, 3000 * 2 ** wakeFails++);
