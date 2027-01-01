@@ -51,6 +51,9 @@ jobs:
       - name: Frontend syntax (node --check)
         run: find frontend -name '*.js' -not -path '*/vendor/*' -print0 | xargs -0 -n1 node --check
 
+      - name: Frontend tests
+        run: node --test tests/frontend/*.test.mjs
+
   android:
     name: Android build
     runs-on: ubuntu-latest

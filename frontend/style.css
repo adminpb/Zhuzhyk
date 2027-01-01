@@ -33,6 +33,28 @@ html, body {
 .status[data-kind="bad"] i { background: #ff5a7a; color: #ff5a7a; }
 .status[data-kind="wait"] i { background: #9068ff; color: #9068ff; }
 
+/* Named countdowns stay out of the 3D render loop. */
+#timers {
+  position: absolute; top: 12vh; left: 3.6vw; width: min(24vw, 19em);
+  font-size: clamp(14px, 1.4vw, 24px); color: #fff5df; pointer-events: none;
+  background: rgba(46, 28, 10, .84); border: 1px solid rgba(255, 213, 131, .45);
+  border-radius: .85em; padding: .18em .8em;
+}
+#timers:empty { display: none; }
+#timers div { display: flex; align-items: baseline; gap: .75em; padding: .38em 0; }
+#timers div + div { border-top: 1px solid rgba(255, 213, 131, .25); }
+#timers span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#timers time { margin-left: auto; color: #ffdb86; font-weight: 700; font-variant-numeric: tabular-nums; }
+@media (max-aspect-ratio: 1/1) {
+  #timers {
+    width: 92.8vw; top: auto; bottom: max(21vh, 152px);
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1.25em;
+  }
+  #timers div + div { border: 0; }
+  #timers div { gap: .25em; }
+  #timers div:only-child { grid-column: span 2; }
+}
+
 /* author label: a small glass pill with a cyan→violet edge (static: an animated sweep cost the TV frames) */
 .credit {
   position: absolute; right: 3vw; bottom: 3.2vh;
@@ -76,6 +98,37 @@ html, body {
 .subtitle.user { color: #b8c9ff; font-style: italic; border-color: rgba(144, 104, 255, .3); }
 .subtitle.hint { color: #8aa9c0; font-size: clamp(15px, 1.6vw, 24px); }
 .no-subs .subtitle.zhuzhyk { display: none; }
+
+/* The TV has its remote. Browsers have one compact text and speech input. */
+.browser .status {
+  z-index: 3; top: max(1.5vh, env(safe-area-inset-top)); color: #e7f6ff;
+  background: #091624cf; border-radius: 2rem; padding: .25rem .4rem .25rem .75rem; min-height: 38px;
+}
+#disconnect {
+  padding: .45rem .75rem;
+  color: #fff1d7; background: #372413df; border: 1px solid #ffd88385; border-radius: 1.5rem;
+  font: inherit; font-size: 14px; cursor: pointer;
+}
+#chat {
+  position: absolute; bottom: max(2.5vh, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
+  display: flex; gap: .45rem; width: min(58vw, 660px); padding: .45rem; border-radius: 1.65rem;
+  background: #2f2118ed; border: 1px solid #ffd88385; align-items: center;
+}
+#chat[hidden], #chat button[hidden] { display: none; }
+#chat input, #chat button { border: 0; border-radius: 1.4rem; font: inherit; min-height: 44px; }
+#chat input { min-width: 0; flex: 1; padding: 0 .8rem; background: transparent; color: #fff6e6; }
+#chat input::placeholder { color: #edddc7; }
+#chat button { background: #ffda82; color: #41280b; padding: 0 .95rem; cursor: pointer; font-weight: 600; }
+#chat #chat-mic { background: #624b37; color: #fff6e6; }
+#chat :focus-visible { outline: 2px solid #fff1ae; }
+.browser .subtitle { bottom: max(14vh, 84px); }
+@media (max-width: 900px) {
+  #chat { width: 96vw; font-size: 16px; gap: .2rem; }
+  #chat button { padding: 0 .55rem; font-size: .85rem; }
+  .browser .credit, .browser .version { display: none; }
+  .browser .subtitle { width: max-content; max-width: 94vw; font-size: 16px; }
+  .browser .sky { top: max(9vh, calc(52px + env(safe-area-inset-top))); font-size: 11px; width: min(49vw, 20.5em); }
+}
 
 /* Terminator flashback HUD (shown by effects.js; a short fade, no looping animation) */
 .hud {

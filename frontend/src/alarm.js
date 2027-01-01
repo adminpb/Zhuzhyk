@@ -1,7 +1,7 @@
 // The alarm clock: «Жужику, розбуди мене завтра о сьомій». The PC keeps the alarm (alarm.update, NTP time);
 // the TV shows it on a little tag under the wall clock and, at the time, turns the TV volume to 15, wakes
 // Жужик, plays a soft chime and wakes the person (the phrase Claude chose), repeating every minute up to five
-// times until someone presses a key, touches or talks. Then alarm.done goes to the PC.
+// times until a deliberate acknowledgement. A snooze replaces the alarm on the PC before it stops here.
 // Backup: the TV app's own AlarmManager alarm brings the app forward if the page is paused or in the background.
 
 import { nowMs, kyiv, dayDiff, syncServerTime, isTimeSynced, clockOffset } from './time/kyiv.js';
@@ -27,7 +27,23 @@ const AGAIN = [
   [() => 'Ку-ку! Це знову я! Хоч одним оком глянь на мене!', () => 'Підйом-підйом! Ковдра не втече, а день — може!'],
   [() => 'Останній дзвоник! Вставай, мій хороший!', () => 'Я вже засмучуюсь… Ну прокинься, будь ласка!'],
 ];
-const MOODS = [['excited', 'small_wave'], ['playful', 'hop'], ['happy', 'wiggle'], ['playful', 'giggle'], ['excited', 'hop']];
+const MOODS = [['sleepy', 'stretch'], ['happy', 'small_wave'], ['happy', 'wiggle'], ['playful', 'giggle'], ['excited', 'hop']];
+
+const MINUTES = new Map(Object.entries({
+  одну: 1, дві: 2, три: 3, чотири: 4, "п'ять": 5, десять: 10, "п'ятнадцять": 15, двадцять: 20, тридцять: 30,
+}));
+
+/** Match complete replies only. A microphone opening or a fragment of conversation is not an acknowledgement. */
+export function wakeAction(text) {
+  const words = text.toLowerCase().replace(/[’ʼ`]/g, "'").replace(/[^\p{L}\d']+/gu, ' ').trim()
+    .replace(/^жужик[у]? /, '').replace(/ будь ласка$/, '');
+  if (/^(?:я )?(?:(?:вже|уже) )?(?:встав|встала|встаю|прокинувся|прокинулася|прокинулась|не сплю)$/.test(words)) return 'awake';
+  if (/^(?:стоп|досить|(?:вимкни|скасуй|зупини) будильник)$/.test(words)) return 'stop';
+  const match = /^(?:ще|іще|відклади(?: будильник)? на) ([\p{L}\d']+)(?: хв(?:илин[иу]?)?)?$/u.exec(words);
+  if (!match) return null;
+  const minutes = MINUTES.get(match[1]) || Number(match[1]);
+  return Number.isInteger(minutes) && minutes >= 1 && minutes <= 60 ? minutes : null;
+}
 
 /** «07:00» -> words he can say: «сьома», «сьома тридцять». */
 function spokenTime(hhmm) {
@@ -54,14 +70,14 @@ function readJson(key, dflt) { try { const v = JSON.parse(localStorage.getItem(k
  *        morning weather word), log(level, msg) }
  * -> { onUpdate(p), onNativeRing(at), interaction(kind), frame(dt), ringNow(real), stop(), state(), plaque }
  */
-export function createAlarm(env) {
+export function createAlarm(env, plaque = createAlarmPlaque(env.THREE)) {
   const { native, face, head } = env;
   const log = env.log || (() => {});
-  const plaque = createAlarmPlaque(env.THREE);
   env.clockGroup.add(plaque.group);
 
   let alarm = null;            // { at, time, message, who }
   let known = false;           // the PC has told this page what the alarm is (since it loaded)
+  let primary = native.isNative;  // a cached alarm is the TV's offline backup
   let ringing = null;          // { at, n, test, startedAt, next, sayT, a }
   let requested = null;        // a native ring waiting to start: { at, since }
   let done = readJson(DONE, []);
@@ -75,7 +91,7 @@ export function createAlarm(env) {
 
   // what the TV knew before this page loaded: it still rings if the PC is asleep
   {
-    const s = readJson(STORE, null);
+    const s = native.isNative ? readJson(STORE, null) : null;
     if (s && Number.isFinite(s.at) && !isDone(s.at) && Date.now() - s.at < LATE_MAX_MS) alarm = s;
   }
 
@@ -96,7 +112,7 @@ export function createAlarm(env) {
   let schedOffset = null;      // clockOffset() the native alarm was scheduled with
   function scheduleNative() {
     schedOffset = clockOffset();
-    if (alarm && !isDone(alarm.at)) native.scheduleAlarm(alarm.at - schedOffset, alarm.at);   // the TV's clock may be off
+    if (primary && alarm && !ringing && !isDone(alarm.at)) native.scheduleAlarm(alarm.at - schedOffset, alarm.at);
     else native.cancelAlarm();
   }
 
@@ -114,9 +130,12 @@ export function createAlarm(env) {
       native.cancelAlarm();
       return;
     }
-    if (ringing && !ringing.test && ringing.at !== at) finish('replaced', false);   // e.g. «розбуди через 10 хвилин»
+    if (ringing && !ringing.test && ringing.at !== at) {
+      finish('replaced', false);
+      env.hint(`Наступний сигнал о ${p.time || hhmm(at)}`);
+    }
     alarm = { at, time: p.time || hhmm(at), message: p.message || '', who: p.who || '' };
-    try { localStorage.setItem(STORE, JSON.stringify(alarm)); } catch { /* ignore */ }
+    try { if (native.isNative) localStorage.setItem(STORE, JSON.stringify(alarm)); } catch { /* ignore */ }
     if (isDone(at) && !(ringing && ringing.at === at)) {
       env.send('alarm.done', { at });    // dealt with while the PC could not hear us: tell it again
       plaque.hide();
@@ -161,7 +180,6 @@ export function createAlarm(env) {
     face.setEmotion(emotion, 6);
     face.gesture(n === 0 ? 'stretch' : 'hop');
     head.sparkle(1);
-    if (n === 0) env.morning();           // the morning weather word follows his wake-up phrase
     const len = playChime(n === 0 ? 0 : 1);
     const text = n === 0 ? firstPhrase(r.a) : pick(AGAIN[Math.min(n - 1, AGAIN.length - 1)])(spokenTime(r.a.time));
     r.sayT = setTimeout(() => { if (ringing === r) env.say(text, 'uk', emotion, gesture); }, len + 250);
@@ -177,16 +195,32 @@ export function createAlarm(env) {
     stopChime();
     plaque.setRinging(false);
     log('info', `alarm finished: ${reason}`);
-    if (r.test) { showPlaque(); return; }
+    if (r.test || reason === 'handover') { showPlaque(); return; }
     markDone(r.at);
     if (report) env.send('alarm.done', { at: r.at });
     if (alarm && alarm.at === r.at) { alarm = null; try { localStorage.removeItem(STORE); } catch { /* ignore */ } }
     plaque.hide();
   }
 
-  /** A key, a touch, words sent or the person speaking: they are up. */
+  function hear(text) {
+    if (!ringing) return false;
+    const action = wakeAction(text);
+    if (!action) return false;
+    if (typeof action === 'number') {
+      if (ringing.test) finish('test snooze', false);
+      else if (!env.send('alarm.snooze', { at: ringing.at, minutes: action })) {
+        env.hint('Немає зв’язку з ПК. Будильник досі активний.');
+      }
+    } else {
+      finish(action);
+      if (action === 'awake') env.morning();
+    }
+    return true;
+  }
+
+  /** A deliberate key or touch on the page. */
   function interaction(kind = 'touch') {
-    if (!ringing || performance.now() - ringing.startedAt < 800) return;
+    if (!ringing || (kind === 'pointer' && performance.now() - ringing.startedAt < 800)) return;
     finish(`interaction (${kind})`);
     face.setEmotion('happy', 4);
     head.sparkle(0.8);
@@ -195,7 +229,7 @@ export function createAlarm(env) {
   /** Once a second (timers run even when the TV app is in the background and nothing is drawn). */
   function check() {
     if (env.effects && env.effects.night !== undefined) plaque.setDim(env.effects.night);
-    if (ringing) return;
+    if (ringing || !primary) return;
     if (requested) {
       const r = requested;
       if (known && (!alarm || alarm.at !== r.at)) { requested = null; log('info', 'alarm: native ring for an alarm no longer set'); }
@@ -223,12 +257,21 @@ export function createAlarm(env) {
     startRing(at);
   }
   setInterval(check, 1000);
-  addEventListener('pointerdown', () => interaction('pointer'), { passive: true });
+  addEventListener('pointerdown', (e) => {
+    if (!e.target?.closest?.('#chat, #disconnect')) interaction('pointer');
+  }, { passive: true });
   native.on('alarm.ring', ({ at }) => onNativeRing(at));
   { const p = native.takePendingAlarm(); if (p) onNativeRing(p); }   // the app was started by its alarm
   showPlaque();
 
   return {
+    get ringing() { return !!ringing; },
+    setPrimary(active) {
+      primary = active;
+      if (!active && ringing) finish('handover', false);
+      scheduleNative();
+    },
+    hear,
     onUpdate,
     onNativeRing,
     interaction,
