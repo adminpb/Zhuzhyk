@@ -28,11 +28,12 @@ test('output handover pauses ringing without clearing the alarm or marking it do
   globalThis.addEventListener = noop;
   t.after(() => { delete globalThis.window; delete globalThis.addEventListener; });
   const interval = t.mock.method(globalThis, 'setInterval', noop);
-  t.mock.method(globalThis, 'setTimeout', noop);
+  const scheduled = t.mock.method(globalThis, 'setTimeout', noop);
+  const stopPhrase = t.mock.fn();
   const alarm = createAlarm({
     native: { isNative: false, takePendingAlarm: noop, cancelAlarm: noop, scheduleAlarm: noop, setVolume: noop, on: noop },
     face: { setEmotion: noop, gesture: noop }, head: { sparkle: noop }, clockGroup: { add: noop },
-    wake: noop, paused: () => false, send: (...args) => sent.push(args), hint: noop,
+    wake: noop, say: () => stopPhrase, paused: () => false, send: (...args) => sent.push(args), hint: noop,
   }, { show: noop, hide: noop, setRinging: noop });
   const at = Date.now() - 100;
   const check = interval.mock.calls[0].arguments[0];
@@ -40,7 +41,9 @@ test('output handover pauses ringing without clearing the alarm or marking it do
   alarm.setPrimary(true);
   check();
   assert.ok(alarm.ringing);
+  scheduled.mock.calls[0].arguments[0]();  // the chime ended and the spoken phrase started
   alarm.setPrimary(false);
+  assert.equal(stopPhrase.mock.callCount(), 1);
   check();
   assert.equal(alarm.ringing, false);
   assert.equal(alarm.state().alarm.at, at);

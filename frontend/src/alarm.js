@@ -182,7 +182,9 @@ export function createAlarm(env, plaque = createAlarmPlaque(env.THREE)) {
     head.sparkle(1);
     const len = playChime(n === 0 ? 0 : 1);
     const text = n === 0 ? firstPhrase(r.a) : pick(AGAIN[Math.min(n - 1, AGAIN.length - 1)])(spokenTime(r.a.time));
-    r.sayT = setTimeout(() => { if (ringing === r) env.say(text, 'uk', emotion, gesture); }, len + 250);
+    r.sayT = setTimeout(() => {
+      if (ringing === r) r.stopPhrase = env.say(text, 'uk', emotion, gesture);
+    }, len + 250);
     r.next = r.n < RINGS ? setTimeout(ringOnce, EVERY_MS) : setTimeout(() => finish('unanswered'), LAST_WAIT_MS);
   }
 
@@ -193,6 +195,7 @@ export function createAlarm(env, plaque = createAlarmPlaque(env.THREE)) {
     ringing = null;
     clearTimeout(r.next); clearTimeout(r.sayT);
     stopChime();
+    r.stopPhrase?.();
     plaque.setRinging(false);
     log('info', `alarm finished: ${reason}`);
     if (r.test || reason === 'handover') { showPlaque(); return; }

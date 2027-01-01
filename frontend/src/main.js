@@ -208,7 +208,17 @@ const world = new World({
 alarm = createAlarm({
   THREE, clockGroup: world.clock.group, effects, native, face, head,
   send: (type, payload) => client.send?.(type, payload),
-  say: (text, language, emotion, gesture) => say(text, language, emotion, gesture),
+  say: (text, language, emotion, gesture) => {
+    say(text, language, emotion, gesture);
+    const id = speakingId;
+    return () => {
+      // A handover, touch or remote snooze can arrive during the wake-up phrase.
+      if (speakingId !== id || !voiceBusy()) return;
+      speakingId = null;
+      native.stopSpeaking();
+      finishSpeaking(true);
+    };
+  },
   wake: alarmWake,
   paused: () => paused,
   morning: () => { if (world.checkMorning()) world.offerMorning(); },
@@ -241,9 +251,11 @@ const timers = createTimers($('#timers'), {
 const timeSync = createTimeSync(() => client, (level, msg) => native.log(level, msg));
 
 function startListening() {
+  if (!native.isNative && !cfg.demo && !cfg.token) return;
   touch(true);
   if ((cfg.micMode === 'off' && !native.hasPcMic()) || !native.canListen()) { subtitle(UK.noMic, 'hint', 4000); return; }
   clearTimeout(speakFallback); speakingId = null; cut = null;   // a late TTS start must not flip him to "speaking"
+  talkingSince = 0;
   native.stopSpeaking();
   lips.stop();
   setState('listening');
@@ -369,6 +381,7 @@ function interrupted(text, utteranceId, speaker) {
   talkUntil = performance.now() + TALK_WINDOW_MS;
   if (c && c.command && c.command !== 'sleep') obey(c.command);   // asked for earlier, and he had already agreed
   setState('idle');
+  if (alarm.ringing && alarm.hear(words)) return;   // «Стоп» ends the alarm even mid-sentence
   if (music.words(words)) return;
   if (HUSH.test(plainWords(words).replace(CALLED, ' ').replace(/\s+/g, ' ').trim())) {
     subtitle(words, 'user'); hideSubtitle(2500); face.gesture('nod');
@@ -406,7 +419,7 @@ function speakSilently() {
   speakFallback = setTimeout(() => finishSpeaking(), ms);
 }
 
-function finishSpeaking() {
+function finishSpeaking(interruptedAlarm = false) {
   clearTimeout(speakFallback);
   native.voiceEnded();
   talkingSince = 0;
@@ -415,6 +428,7 @@ function finishSpeaking() {
   lips.stop();
   face.mouth = null;
   if (state === 'speaking') setState('idle');
+  if (interruptedAlarm) { asked = false; talkUntil = 0; hideSubtitle(0); return; }
   hideSubtitle(2500);
   // a friend keeps looking at you for a moment after speaking (and waits for the answer if he asked)
   if (!stage.busy) { stage.look = { x: 0, y: 0.03 }; setTimeout(() => { if (!stage.busy) stage.look = null; }, 3000); }
