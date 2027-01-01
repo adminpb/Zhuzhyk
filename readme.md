@@ -4,7 +4,7 @@
 
 <img alt="Жужик — офіційна емблема" src="docs/assets/zhuzhyk-logo.png" width="420">
 
-### A warm, bilingual AI companion for Android TV
+### A home companion for Android TV, desktop and mobile browsers
 
 **🇺🇦 Ukrainian heart • English ready • Home-first • Privacy by design**
 
@@ -24,7 +24,9 @@
 
 ## 🇺🇦 Українською
 
-> Жужик — це не просто голосовий асистент. Це маленький цифровий домовичок із характером, пам'яттю, власним голосом і жвавою візуальністю на екрані телевізора.
+> Жужик — цифровий домовичок із характером, пам'яттю й власним голосом. З ним можна розмовляти на Android TV, писати з телефону й перевіряти домашні таймери на ПК.
+
+[Як підключитися](docs/RUNBOOK.md) · [Приклади команд](docs/household.md) · [Як взаємодіють пристрої](docs/wiki/Architecture.md)
 
 ### ✨ Чому Жужик особливий
 
@@ -34,9 +36,10 @@
 | 👄 **Точний lip-sync** | Кадри F/A/T/Z і точні мітки літер синхронізують губи з голосом |
 | 🧠 **Пам'ять та контекст** | Жужик пам'ятає знайомих людей, попередні розмови та контекст дому |
 | 🎭 **Емоції й анімація** | Матриця, сон, стрибки, феєрверки, погляд, жестам і відео-спогади |
-| 🌦️ **Погода та час** | Реальна погода, сезонне оточення, годинник, календар і будильник |
+| 🌦️ **Погода та час** | Погода, календар, до шести іменованих таймерів і будильник із голосовим відкладанням |
+| 🛒 **Побут** | Спільні покупки, підказки про місце речей та записки для знайомих голосів |
 | 🎤 **Розпізнавання голосів** | Whisper та локальні голосові відбитки допомагають розрізняти домочадців |
-| 🏠 **Розумний дім** | Готує інтеграцію з Home Assistant та локальні сценарії |
+| 🏠 **Розумний дім** | Перевіряє стан пристроїв Home Assistant, керує ними та озвучує повідомлення |
 | 🔄 **Автооновлення** | PC оновлює Docker-сервіси, а Android TV пропонує новий APK |
 
 ### 🧰 Технології
@@ -69,26 +72,28 @@ flowchart LR
     CACHE["💾 memory & cache"]
 
     TV <-->|REST / WebSocket| PC
+    Browser["ПК або телефон / браузер"] <-->|REST / WebSocket| PC
     TV --> WEB
     PC --> VOICE
+    EARS["USB microphone / ears"] <-->|/ws/ears and /api/stt| PC
     PC --> AI
     PC --> TTS
-    AI <--> CACHE
-    TTS -->|F/A/T/Z frames| TV
+    PC <--> CACHE
+    PC -->|F/A/T/Z frames| TV
 ```
 
 ### 🔐 Секрети та приватність
 
 - API-ключі зберігаються лише у `.env` на локальному ПК.
 - `.env`, голосові відбитки, пам'ять і кеш не додаються до Git.
-- Телевізор отримує спільний локальний токен; він не містить ключі хмарних сервісів.
-- ElevenLabs обробляє вибране мовлення у хмарі; це треба врахувати в налаштуваннях приватності.
+- Токен дає доступ до спільного дому. Вводьте його у формі на довіреному пристрої. Уникайте публічних мереж і не публікуйте журнали зі словами домочадців або адресами WebSocket.
+- Claude обробляє репліки й дані інструментів, ElevenLabs може озвучувати відповіді, а браузерний диктант може використовувати зовнішній сервіс.
 
 ---
 
 ## 🇬🇧 In English
 
-> Zhuzhyk is a small, warm digital house spirit for Android TV: a bilingual AI companion with personality, memory, expressive animation, and a voice of its own.
+> Zhuzhyk is a little house spirit with a shared home server, an Android TV app and a web client for PCs and phones.
 
 ### ✨ Highlights
 
@@ -96,6 +101,7 @@ flowchart LR
 - **Real-time voice:** ElevenLabs streaming with WebSocket/REST fallback and precise lip-sync data.
 - **Multilingual:** Ukrainian, English, German, and Polish are supported across the voice pipeline.
 - **Local orchestration:** Docker services run on a Windows PC with GPU acceleration.
+- **Household tools** include named timers, alarm snooze, a shopping list, voice-addressed notes and one-time Home Assistant reminders. Browser alerts need a visible tab.
 - **Android TV native shell:** Kotlin, WebView, hardware audio, microphone, updates, launcher, and settings.
 - **Warm visual language:** golden rim light, soft matcap shading, seasonal backgrounds, slow fireflies, and lively motion.
 - **Resilient fallback:** built-in Google TTS remains available if the PC or ElevenLabs is unavailable.
@@ -103,30 +109,23 @@ flowchart LR
 
 ### 🚀 Quick start
 
-1. Copy the example settings:
-   ```bash
-   cp .env.example .env
+Use Docker Desktop with Linux containers and an NVIDIA GPU available to Docker for `voice`.
+
+1. From the project root, create the settings file if needed and generate a shared token.
+   ```powershell
+   if (-not (Test-Path .env)) {
+       Copy-Item .env.example .env
+       python -c "import secrets; print(secrets.token_urlsafe(24))"
+   }
    ```
-2. Set at least:
-   ```dotenv
-   ZHUZHYK_TOKEN=replace-with-a-long-random-secret
-   OWNER_NAME=Your name
-   ELEVENLABS_API_KEY=
-   ANTHROPIC_API_KEY=
-   ```
-3. Start the PC services:
-   ```bash
+2. In `.env` set `ZHUZHYK_TOKEN` to the generated value and fill in `ANTHROPIC_API_KEY`. ElevenLabs optionally uses `ELEVENLABS_API_KEY` and `TTS_VOICE_ID`.
+3. Start the services. Wait for the backend and Whisper to become healthy.
+   ```powershell
    docker compose up -d --build
+   docker compose ps
    ```
-4. Open the frontend:
-   ```text
-   http://localhost:8000
-   ```
-5. Build and install the Android TV APK:
-   ```bash
-   cd android
-   ./gradlew assembleRelease
-   ```
+4. Open `http://localhost:8000` on the PC and enter `ZHUZHYK_TOKEN` in the form. See the [runbook](docs/RUNBOOK.md) for phones, the optional USB microphone and configuration changes.
+5. Follow the [installation guide](docs/wiki/Installation.md) to build and install the TV app. Enter the PC's LAN IP, port `8000` and the same token in Settings.
 
 ### 📦 Repository layout
 
@@ -136,6 +135,7 @@ Zhuzhyk/
 ├── backend/          # FastAPI gateway, memory, TTS, updates
 ├── frontend/         # Three.js scene and UI
 ├── voice/            # Whisper and speaker recognition
+├── ears/             # optional Windows USB microphone client
 ├── updater/          # Docker image updater
 ├── docs/             # architecture and assets
 ├── .env.example      # documented local configuration
@@ -145,10 +145,10 @@ Zhuzhyk/
 
 ### 🧪 Quality & development
 
-- Backend tests: `python -m pytest -q`
+- Run `python -m pytest -q` from `backend/`. From the project root run `python -m pytest -q updater ears` and `node --test tests/frontend/time.test.mjs`. See [test setup](docs/RUNBOOK.md).
 - Frontend syntax: `node --check`
 - Android build: `./gradlew assembleDebug`
-- CI: backend tests, updater syntax, frontend syntax, and Android debug build
+- CI runs backend, updater and microphone tests, checks frontend scripts and builds a debug APK.
 - Keep the TV build at 30 FPS: verify the real Mali GPU, WebView path, and no debug overlays before release.
 
 ### 🖼️ Visual identity

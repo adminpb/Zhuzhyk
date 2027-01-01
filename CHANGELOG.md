@@ -9,6 +9,27 @@ All notable changes to Zhuzhyk are documented here. The format follows
 
 ## [Unreleased]
 
+### Added / Додано
+
+- Браузерний клієнт для ПК і телефону має форму підключення, чат і кнопку виходу.
+  TV має пріоритет для спільних сигналів. За його відсутності їх озвучує видима вкладка.
+  Desktop and mobile browsers share a chat client. A connected TV takes priority for household alerts.
+- До шести іменованих таймерів зберігаються на ПК. Під час будильника скажіть «Ще п'ять хвилин»
+  або «Я вже встав». Тиша не вимикає сигнал.
+  Up to six named countdowns survive restarts. Wake-up supports explicit replies and snoozing.
+- Спільний список покупок, місця речей, голосові записки, перевірка перед виходом і одноразові
+  нагадування Home Assistant описані в [посібнику](docs/household.md).
+  The household guide covers shopping, item locations, spoken notes, departure checks and sensor reminders.
+
+### Fixed / Виправлено
+
+- Оновлення потребує підтвердження версії працюючого сервера й готовності сервісу голосу.
+  Тест прогнозу має фіксовану дату. CI запускає тести оновлення й інтерфейсу.
+  The updater checks live services. Weather tests use a fixed date and CI covers updater and frontend behavior.
+- Уточнено запуск, налаштування мікрофона й контракт API. Журнали інструментів не містять їхніх аргументів
+  і результатів. Ротаційні журнали та локальні дані виключено з контексту збірки.
+  Setup and API docs now match the services. Tool logs omit arguments and results, and Docker excludes runtime data.
+
 ## [2.3.0] - 2026-12-23
 
 ### Added / Додано
