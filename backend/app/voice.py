@@ -35,6 +35,8 @@ class WhoSpeaks:
     name_conflict: str | None = None  # the unfamiliar voice gave a name that belongs to another voice
     last_seen: str = ""               # "вчора", "3 год тому": set when they have not talked for a while
     recent: list[str] = field(default_factory=list)  # how that last talk ended
+    matched_name: str | None = None   # direct voice match only, before conversation continuity or enrolment
+    household_turn: bool = False      # skip general memory for addressed notes and item locations
 
     def note(self) -> str:
         known = ", ".join(self.known) if self.known else "поки жодного"
@@ -80,6 +82,7 @@ class Utterance:
     at: float
     speech: float = 0.0               # seconds of actual speech
     best: str | None = None           # closest known voice, even below the threshold
+    used: bool = False
 
 
 class Voice:
@@ -146,9 +149,15 @@ class Voice:
     async def who(self, uid: str | None) -> WhoSpeaks:
         known = await self.known_voices()
         u = self.utterance(uid)
+        matched = None
+        if u and not u.used:
+            u.used = True
+            if u.name in known and 0 <= time.time() - u.at < 60:
+                matched = u.name
         return WhoSpeaks(
             has_voice=u is not None, name=u.name if u else None, score=u.score if u else 0.0,
             known=known, owner=self.owner, owner_enrolled=bool(self.owner) and self.owner in known,
+            matched_name=matched,
         )
 
     async def enroll(self, name: str, uids: list[str]) -> int:

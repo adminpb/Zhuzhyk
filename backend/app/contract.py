@@ -144,7 +144,7 @@ class AssistantReply(BaseModel):
     command: Command = Command.none
     avatar_state: AvatarState = AvatarState.speaking
     speaking_style: SpeakingStyle = SpeakingStyle.friendly
-    # Stage 6 (Smart Home) and Stage 5 (Memory) fill these; today they are always empty.
+    # Actions and facts proposed by the model. The backend decides which facts to persist.
     actions: list[dict[str, Any]] = Field(default_factory=list)
     memory_updates: list[str] = Field(default_factory=list)
     # Facts the whole home shares (the family, pets, the house), seen by everyone who talks to him.

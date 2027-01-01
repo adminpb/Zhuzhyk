@@ -43,9 +43,13 @@ TOOLS = [
     {
         "name": "home_status",
         "description": "Read the current state of devices in the house (Home Assistant): only the ones the question "
-                       "is about, by their entity ids from the «Дім» list (at most 10).",
+                       "is about, by their entity ids from the «Дім» list (at most 10). For a read-only "
+                       "departure check use ['departure']. To announce a future state transition once, pass "
+                       "one sensor entity id, notify_when (exact raw target state) and a short announcement. "
+                       "Watches last up to 24 hours or until server restart.",
         "input_schema": {"type": "object", "properties": {
-            "entity_ids": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 10}},
+            "entity_ids": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 10},
+            "notify_when": {"type": "string"}, "announcement": {"type": "string"}},
             "required": ["entity_ids"]},
     },
     {
@@ -79,6 +83,7 @@ class House:
         self.devices: dict[str, dict[str, Any]] = {}   # entity_id -> {name, area, domain, device_class}
         self.read_at = 0.0
         self.error = ""
+        self.watches: dict[str, tuple[str, str, float]] = {}
 
     @property
     def enabled(self) -> bool:
@@ -181,7 +186,12 @@ class House:
     async def run(self, name: str, args: dict[str, Any]) -> str:
         try:
             if name == "home_status":
-                return await self._status(args.get("entity_ids") or [])
+                ids = args.get("entity_ids") or []
+                if ids == ["departure"]:
+                    return await self._departure()
+                if "notify_when" in args:
+                    return await self._watch(ids, args)
+                return await self._status(ids)
             if name == "home_control":
                 return await self._control(args)
             return f"unknown tool {name}"
@@ -212,6 +222,70 @@ class House:
         r.raise_for_status()
         log.info("home: %s cleans %s x%d", eid, names, repeat)
         return json.dumps({"done": True, "cleaning": names, "repeat": repeat}, ensure_ascii=False)
+
+    async def _departure(self) -> str:
+        """Only selected visible devices. Missing readings are reported separately."""
+        states = {s["entity_id"]: s.get("state") for s in await self._get("/api/states")}
+        attention, unavailable = [], []
+        checked = 0
+        for eid, device in self.devices.items():
+            domain, kind = device["domain"], device["device_class"]
+            if domain == "binary_sensor" and kind in ("door", "window", "opening", "garage_door"):
+                normal = "off"
+            elif domain == "cover" and kind in ("door", "window", "garage", "gate"):
+                normal = "closed"
+            elif domain == "lock":
+                normal = "locked"
+            elif domain in ("light", "switch", "fan"):
+                normal = "off"
+            else:
+                continue
+            name = " ".join([device["area"], device["name"]]).strip()
+            state = states.get(eid)
+            if state in (None, "", "unknown", "unavailable"):
+                unavailable.append(name)
+            else:
+                checked += 1
+                if state != normal:
+                    attention.append({"device": name, "state": state, "kind": kind or domain})
+        return json.dumps({"checked": checked, "attention": attention[:20], "total": len(attention),
+                           "unavailable": unavailable[:10], "missing": len(unavailable)}, ensure_ascii=False)
+
+    async def _watch(self, ids: list[str], args: dict[str, Any]) -> str:
+        if not isinstance(ids, list) or len(ids) != 1 or not isinstance(ids[0], str):
+            return "Specify one sensor."
+        eid = ids[0]
+        if eid not in self.devices or self.devices[eid]["domain"] not in ("binary_sensor", "sensor"):
+            return "Choose a visible sensor or binary_sensor."
+        target, text = args.get("notify_when"), args.get("announcement")
+        if not isinstance(target, str) or not target.strip() or len(target) > 80 or target in ("unknown", "unavailable"):
+            return "Specify the exact target state."
+        if not isinstance(text, str) or not 1 <= len(text.strip()) <= 200:
+            return "Provide a short announcement."
+        states = {s["entity_id"]: s.get("state") for s in await self._get("/api/states")}
+        if states.get(eid) in (None, "unknown", "unavailable"):
+            return "Sensor unavailable. No watch created."
+        if states[eid] == target:
+            return "Already in that state. No watch created."
+        if eid in self.watches or len(self.watches) >= 10:
+            return "Already watching this device or watch limit reached."
+        self.watches[eid] = (target, text.strip(), time.monotonic() + 86400)
+        return "Watching for this transition until server restart or 24 hours."
+
+    async def check_watches(self) -> list[str]:
+        for eid, (_, _, expires) in list(self.watches.items()):
+            if eid not in self.devices or time.monotonic() >= expires:
+                del self.watches[eid]
+        if not self.watches:
+            return []
+        watching = self.watches.copy()
+        states = {s["entity_id"]: s.get("state") for s in await self._get("/api/states")}
+        announcements = []
+        for eid, (target, text, _) in watching.items():
+            if eid in self.devices and states.get(eid) == target and self.watches.get(eid) == watching[eid]:
+                del self.watches[eid]
+                announcements.append(text)
+        return announcements
 
     async def _status(self, ids: list[str]) -> str:
         wanted = [i for i in ids if i in self.devices][:10]
