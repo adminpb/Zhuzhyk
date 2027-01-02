@@ -10,7 +10,8 @@ import { ZhuzhykClient } from './network/client.js';
 import { World } from './world.js';
 import { createAlarm } from './alarm.js';
 import { recoverUpdate, updateIntent, updateMessage, updateMaySpeak } from './updates.js';
-import { createTimers } from './timers.js';
+import { createTimers, timerStop } from './timers.js';
+import { playChime, stopChime } from './audio/chime.js';
 import { createTimeSync } from './time/sync.js';
 import { setTimeZone, setDateLanguage } from './time/kyiv.js';
 import { createMusic } from './music.js';
@@ -206,21 +207,24 @@ const world = new World({
   sleepNow: () => director.sleepNow(),
 });
 
+/** say(), and a function that cuts exactly this phrase short. */
+function sayUntilStopped(text, language, emotion, gesture) {
+  say(text, language, emotion, gesture);
+  const id = speakingId;
+  return () => {
+    // A handover, touch or remote snooze can arrive during the phrase.
+    if (speakingId !== id || !voiceBusy()) return;
+    speakingId = null;
+    native.stopSpeaking();
+    finishSpeaking(true);
+  };
+}
+
 // The alarm clock: a tag under the wall clock, the chime, the TV volume to 15 and his wake-up phrase.
 alarm = createAlarm({
   THREE, clockGroup: world.clock.group, effects, native, face, head,
   send: (type, payload) => client.send?.(type, payload),
-  say: (text, language, emotion, gesture) => {
-    say(text, language, emotion, gesture);
-    const id = speakingId;
-    return () => {
-      // A handover, touch or remote snooze can arrive during the wake-up phrase.
-      if (speakingId !== id || !voiceBusy()) return;
-      speakingId = null;
-      native.stopSpeaking();
-      finishSpeaking(true);
-    };
-  },
+  say: sayUntilStopped,
   wake: alarmWake,
   paused: () => paused,
   morning: () => { if (world.checkMorning()) world.offerMorning(); },
@@ -242,10 +246,20 @@ const music = createMusic({
 const timers = createTimers($('#timers'), {
   ready: () => primary && greeted && (!paused || music.on) && (state === 'idle' || state === 'sleeping')
     && !voiceBusy() && !command && !cut && !alarm.ringing && (!listenMode || listenMode === 'wake'),
-  ring: (names) => {
+  ring: (names, again) => {
     alarmWake();
     const title = names.map((name) => `«${name}»`).join(', ');
-    say(names.length === 1 ? `Таймер ${title} завершився!` : `Час вийшов! ${title}.`, 'uk', 'happy', 'nod');
+    const text = again ? `Нагадую, час вийшов! ${title}.`
+      : names.length === 1 ? `Таймер ${title} завершився!` : `Час вийшов! ${title}.`;
+    let hush = null;
+    const speak = () => { hush = sayUntilStopped(text, 'uk', 'happy', 'nod'); };
+    const len = music.on ? 0 : playChime(again ? 1 : 0);   // over a song his voice, which pauses it, is enough
+    if (!len) { speak(); return () => hush?.(); }
+    earRestUntil = Math.max(earRestUntil, performance.now() + len + 600);   // the room ear must not hear the chime
+    const t = setTimeout(() => {   // somebody began to talk during the chime: the next ring will say it
+      if (primary && !paused && state === 'idle' && !voiceBusy() && !listenMode && !alarm.ringing) speak();
+    }, len + 150);
+    return () => { clearTimeout(t); if (!hush) stopChime(); hush?.(); };
   },
   done: (ids) => client.send?.('timers.done', { ids }),
 });
@@ -284,9 +298,22 @@ function startFollow() {
   native.listen(lang, 'follow');
 }
 
+/** Words while a timer rings. True when they only stop it; any other words to him stop it too, and are then answered. */
+function timerHeard(text) {
+  if (!timers.ringing) return false;
+  timers.stop();
+  if (!timerStop(text)) return false;
+  asked = false;
+  if (state === 'listening') setState('idle');
+  hideSubtitle(0);
+  face.gesture('nod');
+  return true;
+}
+
 function sendText(text, utteranceId = null, speaker = null, heardOfMe = '') {
   if (!text) return;
   if (alarm.ringing && alarm.hear(text)) return;
+  if (timerHeard(text)) return;
   touch(true);
   pendingReply = null;   // the new words replace an answer nobody heard
   subtitle(speaker ? `${speaker}: ${text}` : text, 'user');
@@ -397,8 +424,10 @@ function interrupted(text, utteranceId, speaker) {
   if (c && c.command && c.command !== 'sleep') obey(c.command);   // asked for earlier, and he had already agreed
   setState('idle');
   if (alarm.ringing && alarm.hear(words)) return;   // «Стоп» ends the alarm even mid-sentence
+  if (timerStop(words) && timerHeard(words)) return;
   if (music.words(words)) return;
   if (HUSH.test(plainWords(words).replace(CALLED, ' ').replace(/\s+/g, ' ').trim())) {
+    timers.stop();   // «тихо» right after a timer: heard
     subtitle(words, 'user'); hideSubtitle(2500); face.gesture('nod');
     return;
   }
@@ -452,7 +481,8 @@ function finishSpeaking(interruptedAlarm = false) {
   if (alarm.ringing) {
     asked = true;
     subtitle('«Я вже встав»  ·  «Ще п’ять хвилин»  ·  OK — вимкнути', 'hint', 12000);
-  } else if (!asked && world.offerMorning()) return;
+  } else if (timers.ringing) subtitle('«Стоп»  ·  OK — більше не нагадувати', 'hint', 8000);
+  else if (!asked && world.offerMorning()) return;
   setTimeout(startFollow, 700);   // a short pause: the TV speaker's echo must not open the window
 }
 
@@ -523,6 +553,7 @@ native.on('stt.result', ({ text, utterance_id, speaker, doa, from_tv: fromTv }) 
     if (alarm.hear(text)) return;
     if (mode !== 'push' && !CALLED.test(text)) return;
   }
+  if (text && !(fromTv && !CALLED.test(text)) && timerStop(text) && timerHeard(text)) return;
   if (text && music.words(text)) { if (state === 'listening') setState('idle'); return; }
   if (mode === 'wake' && state === 'sleeping') {
     if (!CALLED.test(text)) { native.log('info', `asleep: ignoring room speech${from}`); scheduleWake(500); return; }
@@ -977,6 +1008,9 @@ function deliver(r) {
 }
 
 // ---------------------------------------------------------------- remote control & keyboard
+addEventListener('pointerdown', (e) => {
+  if (!e.target?.closest?.('#chat, #disconnect')) timers.stop();
+}, { passive: true });
 addEventListener('keydown', (e) => {
   if (dlgOpen) {   // the update dialog has the remote: ←/→ between buttons, ↑/↓ scroll the notes, OK presses
     const btns = [dlg.yes, dlg.details, dlg.later].filter((b) => !b.hidden);
@@ -1009,6 +1043,12 @@ addEventListener('keydown', (e) => {
       if (listenMode) { native.stopListening(); listenMode = null; }
       if (voiceBusy()) { native.stopSpeaking(); finishSpeaking(); }
       if (state === 'listening') setState('idle');
+      hideSubtitle(0);
+      return;
+    }
+    if (timers.ringing && state !== 'listening') {
+      timers.stop();
+      asked = false;
       hideSubtitle(0);
       return;
     }

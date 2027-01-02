@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createAlarm, wakeAction } from '../../frontend/src/alarm.js';
-import { countdown, createTimers } from '../../frontend/src/timers.js';
+import { countdown, createTimers, timerStop } from '../../frontend/src/timers.js';
 
 test('only explicit wake, stop and bounded snooze requests count', () => {
   assert.equal(wakeAction('Жужику, ще п’ять хвилин!'), 5);
@@ -60,30 +60,88 @@ test('output handover pauses ringing without clearing the alarm or marking it do
   assert.equal(alarm.state().alarm.at, at + 300000);
 });
 
-test('simultaneous timers wait for speech and are acknowledged again after reconnect without repeating', (t) => {
-  const now = 1800000000000;
-  let ready = false;
-  const announcements = [], acks = [];
-  const interval = t.mock.method(globalThis, 'setInterval', () => 1);
+/** A timer list on a clock the test moves: advance(ms) moves it and lets the page look once. */
+function timerRoom(t) {
   const row = () => ({ append() {}, textContent: '' });
   globalThis.document = { createElement: row };
   t.after(() => { delete globalThis.document; });
-  const timers = createTimers(row(), {
-    ready: () => ready,
-    ring: (names) => announcements.push(names),
-    done: (ids) => acks.push(ids),
+  const interval = t.mock.method(globalThis, 'setInterval', () => 1);
+  const room = { start: 1800000000000, ready: true, rings: [], acks: [], hush: t.mock.fn() };
+  let now = room.start;
+  t.mock.method(Date, 'now', () => now);
+  t.mock.method(performance, 'now', () => now - room.start);
+  room.timers = createTimers(row(), {
+    ready: () => room.ready,
+    ring: (names, again) => { room.rings.push([names, again]); return room.hush; },
+    done: (ids) => room.acks.push(ids),
   });
-  const snapshot = { server_time: now, items: [
-    { id: '1', name: 'Чай', at: now - 100 },
-    { id: '2', name: 'Кава', at: now - 100 },
-    { id: '3', name: 'Вчора', at: now - 600000 },
-    { id: '4', name: 'Паста', at: now + 120000 },
-  ] };
-  timers.update(snapshot);
-  assert.deepEqual(announcements, []);
-  ready = true;
-  interval.mock.calls[0].arguments[0]();
-  timers.update(snapshot);
-  assert.deepEqual(announcements, [['Чай', 'Кава']]);
-  assert.deepEqual(acks, [['1', '2', '3'], ['1', '2', '3']]);
+  const tick = interval.mock.calls[0].arguments[0];
+  room.advance = (ms) => { now += ms; tick(); };
+  room.update = (items) => room.timers.update({ server_time: now, items });
+  return room;
+}
+
+test('a finished timer waits for speech, rings four times and is acknowledged again after reconnect', (t) => {
+  const room = timerRoom(t);
+  const at = room.start - 100;
+  const items = [
+    { id: '1', name: 'Чай', at }, { id: '2', name: 'Кава', at },
+    { id: '3', name: 'Вчора', at: at - 600000 }, { id: '4', name: 'Паста', at: at + 3600000 },
+  ];
+  room.ready = false;
+  room.update(items);
+  assert.deepEqual(room.rings, []);
+  room.ready = true;
+  room.advance(500);
+  assert.deepEqual(room.rings, [[['Чай', 'Кава'], false]]);
+  assert.deepEqual(room.acks, [['3']]);   // too old to ring
+  room.update(items.filter((i) => i.id !== '3'));   // a new list must not start the rings over
+  room.advance(20000);
+  assert.equal(room.rings.length, 1);
+  for (let i = 0; i < 3; i++) room.advance(30000);
+  assert.equal(room.rings.length, 4);
+  assert.deepEqual(room.rings[3], [['Чай', 'Кава'], true]);
+  assert.ok(room.timers.ringing);
+  room.advance(30000);
+  assert.equal(room.timers.ringing, false);
+  assert.deepEqual(room.acks, [['3'], ['1', '2']]);
+  room.update(items);
+  room.advance(30000);
+  assert.equal(room.rings.length, 4);
+  assert.deepEqual(room.acks[2], ['1', '2', '3']);
+});
+
+test('a ringing timer stops when heard or cancelled elsewhere, and is left to the other device on handover', (t) => {
+  const room = timerRoom(t);
+  const tea = { id: 'a', name: 'Чай', at: room.start - 100 };
+  room.timers.stop();   // nothing rings: a key or a touch means something else
+  assert.deepEqual(room.acks, []);
+  room.update([tea]);
+  assert.ok(room.timers.ringing);
+  room.timers.stop();
+  assert.equal(room.hush.mock.callCount(), 1);
+  assert.deepEqual(room.acks, [['a']]);
+  room.advance(60000);
+  assert.equal(room.rings.length, 1);
+
+  room.update([{ ...tea, id: 'b' }]);
+  room.update([]);   // «скасуй чай» on the phone
+  assert.equal(room.timers.ringing, false);
+  assert.equal(room.hush.mock.callCount(), 2);
+  assert.equal(room.acks.length, 1);
+
+  room.update([{ ...tea, id: 'c', at: room.start + 59000 }]);
+  room.ready = false;   // the TV took over
+  for (let i = 0; i < 4; i++) room.advance(30000);
+  assert.equal(room.rings.length, 3);
+  assert.equal(room.acks.length, 1);   // still on the PC, so the TV rings it
+});
+
+test('only whole replies stop a timer', () => {
+  for (const phrase of ['Стоп', 'Жужику, стоп!', 'Досить.', 'Я вже йду', 'Чую', 'Вимкни таймер, будь ласка']) {
+    assert.ok(timerStop(phrase), phrase);
+  }
+  for (const phrase of ['', 'Дякую.', 'Вимкни світло', 'Стоп-кадр', 'Чуєш мене?', 'Зупини музику', 'Постав ще на п’ять хвилин']) {
+    assert.equal(timerStop(phrase), false, phrase);
+  }
 });
