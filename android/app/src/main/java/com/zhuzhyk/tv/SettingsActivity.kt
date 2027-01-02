@@ -62,11 +62,11 @@ class SettingsActivity : Activity() {
             hint = "напр. 192.168.1.50 (IP вашого ПК)"
         }
         portEdit = edit(prefs.port.toString(), InputType.TYPE_CLASS_NUMBER)
-        tokenEdit = edit(prefs.token, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+        tokenEdit = edit(prefs.token, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
 
-        column.addView(row("IP-адреса ПК (backend)", hostEdit))
+        column.addView(row("Ім'я або IP сервера", hostEdit))
         column.addView(row("Порт", portEdit))
-        column.addView(row("Токен доступу (ZHUZHYK_TOKEN)", tokenEdit))
+        column.addView(row("Токен TV (zd_ → HTTPS) або спільний", tokenEdit))
         column.addView(row("Мова", cycler(Prefs.LANGUAGES, { language }, { language = it }, LANG_NAMES)))
         column.addView(row("Якість графіки", cycler(Prefs.QUALITIES, { quality }, { quality = it }, QUALITY_NAMES)))
         column.addView(row("Мікрофон", cycler(Prefs.MIC_MODES, { micMode }, { micMode = it }, MIC_NAMES)))
@@ -128,7 +128,8 @@ class SettingsActivity : Activity() {
     private fun checkConnection() {
         val host = hostEdit.text.toString().trim()
         val port = portEdit.text.toString().trim()
-        val url = "http://$host:$port/health"
+        val scheme = if (tokenEdit.text.toString().trim().startsWith("zd_")) "https" else "http"
+        val url = "$scheme://$host:$port/health"
         statusView.setTextColor(MUTED)
         statusView.text = "Перевіряю $url …"
         Thread {

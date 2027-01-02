@@ -826,6 +826,13 @@ function makeClient() {
       timeSync.online();
       if (state === 'error') { setState('idle'); face.setEmotion('happy', 3); }
     } else if (s === 'unauthorized') {
+      setOutput(false);
+      if (!native.isNative && cfg.token.startsWith('zd_')) {
+        sessionStorage.removeItem('zhuzhyk.token');
+        sessionStorage.removeItem('zhuzhyk.session');
+        location.reload();
+        return;
+      }
       status('токен?', 'bad'); setState('error'); subtitle(UK.unauthorized, 'hint');
     } else if (s === 'offline') {
       status('офлайн', 'bad');
@@ -904,7 +911,7 @@ if (!native.isNative) {
     const pairing = !cfg.token;
     const disconnect = $('#disconnect');
     disconnect.hidden = pairing;
-    disconnect.onclick = () => {
+    disconnect.onclick = async () => {
       client.close();
       native.stopListening();
       native.stopSpeaking();
@@ -913,11 +920,21 @@ if (!native.isNative) {
           storage.removeItem(key);
         }
       }
+      if (cfg.token.startsWith('zd_') && window.isSecureContext) {
+        const abort = new AbortController();
+        const timeout = setTimeout(() => abort.abort(), 2500);
+        try {
+          await fetch('/api/pair', { method: 'DELETE', redirect: 'error', signal: abort.signal,
+            headers: { Authorization: 'Bearer ' + cfg.token } });
+        } catch { /* offline: access can still be revoked on the host */ }
+        finally { clearTimeout(timeout); }
+      }
       location.reload();
     };
     if (pairing) {
       field.type = 'password';
-      field.placeholder = 'Токен із ПК';
+      field.placeholder = 'Код або токен із ПК';
+      if (cfg.invitation) field.value = cfg.invitation;
       field.setAttribute('aria-label', field.placeholder);
       $('#chat-send').textContent = 'Підключити';
     }
@@ -928,12 +945,28 @@ if (!native.isNative) {
       const value = field.value.trim();
       if (!value) return;
       if (pairing) {
+        if (field.disabled) return;
+        field.disabled = true;
         try {
-          const response = await fetch('/api/config', { headers: { Authorization: 'Bearer ' + value }, redirect: 'error', cache: 'no-store' });
+          const invitation = /^zp_[A-Za-z0-9_-]{43}$/.test(value);
+          if ((invitation || value.startsWith('zd_')) && !window.isSecureContext) {
+            subtitle('Відкрийте захищену адресу HTTPS', 'hint', 5000);
+            return;
+          }
+          const options = { redirect: 'error', cache: 'no-store' };
+          const response = invitation
+            ? await fetch('/api/pair', { ...options, method: 'POST', body: value })
+            : await fetch('/api/config', { ...options, headers: { Authorization: 'Bearer ' + value } });
           if (!response.ok) { subtitle(response.status === 401 ? UK.unauthorized : UK.offline, 'hint', 5000); return; }
-          sessionStorage.setItem('zhuzhyk.token', value);
+          sessionStorage.removeItem('zhuzhyk.session');
+          if (invitation) {
+            localStorage.removeItem('zhuzhyk.token');
+            localStorage.removeItem('shushyk.token');
+          }
+          sessionStorage.setItem('zhuzhyk.token', invitation ? (await response.json()).token : value);
           location.reload();
         } catch { subtitle(UK.offline, 'hint', 5000); }
+        finally { field.disabled = false; }
       } else {
         if (!client.connected) { subtitle(UK.offline, 'hint', 5000); return; }
         sendText(value);
@@ -1148,7 +1181,7 @@ function greet() {
   face.gesture('small_wave');
   head.sparkle(1);
   if (cfg.token) say(justUpdated ? `Ура! Я оновився до версії ${justUpdated}!` : UK.hello, 'uk', 'happy', 'none');
-  else if (!native.isNative && !cfg.demo) subtitle('Введіть токен із налаштувань Жужика на ПК', 'hint');
+  else if (!native.isNative && !cfg.demo) subtitle(cfg.invitation ? 'Підтвердьте підключення до цього дому' : 'Введіть код або токен із ПК', 'hint');
 }
 let quietStart = false;   // the page reloaded itself: he comes back without a word
 try { quietStart = sessionStorage.getItem(QUIET_KEY) === '1' && !justUpdated; sessionStorage.removeItem(QUIET_KEY); } catch {}

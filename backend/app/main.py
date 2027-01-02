@@ -12,7 +12,7 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
@@ -31,7 +31,8 @@ from .contract import (
     Envelope,
     fallback_reply,
 )
-from .security import require_token, token_ok
+from .devices import Devices
+from .security import require_token, secure, token_ok
 from .sessions import Session, SessionStore
 from .memory import HOME, PeopleMemory
 from .music import Music
@@ -111,6 +112,7 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
         )
         app.state.sockets = {}  # connection order breaks ties between clients with the same output priority
         app.state.primary = None
+        app.state.devices = Devices(settings)
         app.state.output_lock = asyncio.Lock()
         app.state.ears = Ears()        # the PC microphone program (ears/ears.py), when it is running
         app.state.house = House(settings)   # Home Assistant: what is in the house and how to run it
@@ -497,6 +499,28 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
         Read status before interpreting a cached version or the offline fallback."""
         return await request.app.state.updates.latest(refresh=refresh)
 
+    @app.post("/api/pair")
+    async def pair(request: Request):
+        # Parse a small plain-text body ourselves. Validation errors must never echo the invitation.
+        if not secure(request):
+            raise HTTPException(403, "HTTPS required")
+        code = bytearray()
+        async for chunk in request.stream():
+            if len(code) + len(chunk) > 64:
+                raise HTTPException(401, "invalid or expired invitation")
+            code.extend(chunk)
+        token = request.app.state.devices.redeem(code.decode("ascii", errors="replace"))
+        if not token:
+            raise HTTPException(401, "invalid or expired invitation")
+        return JSONResponse({"token": token}, headers={"Cache-Control": "no-store"})
+
+    @app.delete("/api/pair", dependencies=[Depends(require_token)])
+    async def unpair(request: Request):
+        value = request.headers["authorization"][7:]
+        if not secure(request) or not request.app.state.devices.forget(value):
+            raise HTTPException(403, "device token required")
+        return {"ok": True}
+
     @app.get("/api/config", dependencies=[Depends(require_token)])
     async def config(request: Request):
         return {
@@ -601,14 +625,30 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
 
     @app.websocket("/ws")
     async def ws(websocket: WebSocket):
-        # Browsers cannot set headers on a WebSocket, so the token travels as ?token=.
-        if not token_ok(websocket.query_params.get("token"), settings):
+        kind = websocket.query_params.get("client")
+        device_token = None
+        role = None
+        if websocket.query_params.get("auth") == "device":
+            await websocket.accept()
+            try:
+                if secure(websocket):
+                    frame = await asyncio.wait_for(websocket.receive(), timeout=5)
+                    if frame["type"] == "websocket.disconnect":
+                        return
+                    device_token = frame.get("text") or ""
+                    role = websocket.app.state.devices.role(device_token)
+            except asyncio.TimeoutError:
+                pass
+            if not ((role == "tv" and kind == "tv") or (role == "browser" and kind in ("browser", "hidden"))):
+                await websocket.close(code=4401, reason="invalid device")
+                return
+        elif not token_ok(websocket.query_params.get("token"), settings):
             await websocket.close(code=4401, reason="invalid token")
             return
-        await websocket.accept()
+        else:
+            await websocket.accept()
         store: SessionStore = websocket.app.state.sessions
         s = store.get_or_create(websocket.query_params.get("session_id"))
-        kind = websocket.query_params.get("client")
 
         async def send(type_: str, payload: dict | None = None, id_: str | None = None):
             await websocket.send_text(Envelope(type=type_, id=id_, payload=payload or {}).model_dump_json())
@@ -644,7 +684,18 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
             if tv_first and state.primary is not websocket:
                 await send("output.primary", {"active": False})
             while True:
-                raw = await websocket.receive_text()
+                if device_token:
+                    try:
+                        raw = await asyncio.wait_for(websocket.receive_text(), timeout=2)
+                    except asyncio.TimeoutError:
+                        raw = None
+                    if state.devices.role(device_token) != role:
+                        await websocket.close(code=4401, reason="device expired or revoked")
+                        return
+                    if raw is None:
+                        continue
+                else:
+                    raw = await websocket.receive_text()
                 try:
                     msg = Envelope.model_validate_json(raw)
                 except ValidationError:
@@ -693,6 +744,8 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
                             log.exception("turn failed")
                             reply = fallback_reply(s.language)
                         await send("assistant.response", reply.model_dump(mode="json"), msg.id)
+                elif role == "browser" and msg.type.startswith(("mic.", "music.")):
+                    await send("error", {"code": "forbidden"}, msg.id)
                 elif msg.type == "music.cmd":
                     await music.command(websocket, send, str(msg.payload.get("name") or ""))
                 elif msg.type == "music.state":

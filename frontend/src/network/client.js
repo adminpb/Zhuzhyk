@@ -22,13 +22,23 @@ export class ZhuzhykClient extends EventTarget {
     clearTimeout(this.retry);
     const url = new URL(this.wsUrl);
     url.searchParams.set('client', this.nativeTV ? 'tv' : document.hidden ? 'hidden' : 'browser');
-    url.searchParams.set('token', this.token);
+    const device = /^zd_[A-Za-z0-9_-]{43}$/.test(this.token);
+    if (device && url.protocol !== 'wss:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
+      this.emit('status', { state: 'error', detail: 'HTTPS required' });
+      return;
+    }
+    if (device) url.searchParams.set('auth', 'device');
+    else url.searchParams.set('token', this.token);
     if (this.sessionId) url.searchParams.set('session_id', this.sessionId);
     let ws;
     try { ws = new WebSocket(url.toString()); } catch (e) { this.emit('status', { state: 'error', detail: 'bad url' }); return; }
     this.ws = ws;
     this.emit('status', { state: 'connecting' });
     ws.onopen = () => {
+      if (device) ws.send(this.token);
+      else online();
+    };
+    const online = () => {
       this.connected = true;
       this.backoff = 1000;
       this.emit('status', { state: 'online' });
@@ -41,6 +51,7 @@ export class ZhuzhykClient extends EventTarget {
       let msg;
       try { msg = JSON.parse(e.data); } catch { return; }
       if (msg.type === 'session.ready') {
+        if (device) online();
         this.sessionId = msg.payload.session_id;
         this.storage.setItem('zhuzhyk.session', this.sessionId);
       }

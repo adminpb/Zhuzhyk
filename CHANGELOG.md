@@ -9,6 +9,11 @@ All notable changes to Zhuzhyk are documented here. The format follows
 
 ## [Unreleased]
 
+### Added / Додано
+
+- Одноразові QR-запрошення для браузерів, окремі токени TV, перегляд і відкликання доступу на ПК.
+  One-time browser pairing links, per-TV credentials, device listing and revocation from the home server.
+
 ## [2.4.2] - 2027-01-02
 
 ### Changed / Змінено
