@@ -9,12 +9,19 @@ All notable changes to Zhuzhyk are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.5.0] - 2027-01-02
+
 ### Added / Додано
 
-- Локальне виконання українських команд часу, таймерів, будильника та освітлення. `LOCAL_ONLY=true` вимикає хмарні запити бекенду до Claude й ElevenLabs.
-  Local Ukrainian time, timer, alarm and light commands with an optional model-free backend mode.
-- Одноразові QR-запрошення для браузерів, окремі токени TV, перегляд і відкликання доступу на ПК.
-  One-time browser pairing links, per-TV credentials, device listing and revocation from the home server.
+- ⚡ Прості прохання Жужик виконує на ПК сам, без Claude: час, дата, таймери, будильник, одна лампа. Усе, що він зрозумів
+  не до кінця, цілком іде до Claude. `LOCAL_COMMANDS=false` повертає все до Claude, а `LOCAL_ONLY=true` вимикає запити
+  бекенду до Claude й ElevenLabs.
+  Time, date, timers, the alarm and single lights are handled on the PC without the model. What the rules do not fully
+  understand goes to Claude. Optional model-free mode.
+- 🔑 Окремий доступ для кожного пристрою: одноразовий QR для браузера, власний токен для TV, перегляд і відкликання на ПК.
+  Потрібна HTTPS-адреса вдома ([як налаштувати](https://github.com/adminpb/Zhuzhyk/blob/main/docs/devices.md)). Спільний `ZHUZHYK_TOKEN` працює, як і раніше.
+  One-time QR pairing for browsers, per-TV tokens, listing and revocation on the PC. Needs HTTPS at home; the shared
+  token keeps working.
 
 ## [2.4.2] - 2027-01-02
 
@@ -242,7 +249,9 @@ All notable changes to Zhuzhyk are documented here. The format follows
 - 🏷️ Версія в кутку екрана (`v.1.0.0`), єдине джерело версії - файл `VERSION`.
   The version in the screen corner (`v.1.0.0`), one source of truth - the `VERSION` file.
 
-[Unreleased]: https://github.com/adminpb/Zhuzhyk/compare/v2.4.1...HEAD
+[Unreleased]: https://github.com/adminpb/Zhuzhyk/compare/v2.5.0...HEAD
+[2.5.0]: https://github.com/adminpb/Zhuzhyk/compare/v2.4.2...v2.5.0
+[2.4.2]: https://github.com/adminpb/Zhuzhyk/compare/v2.4.1...v2.4.2
 [2.4.1]: https://github.com/adminpb/Zhuzhyk/compare/v2.4.0...v2.4.1
 [2.4.0]: https://github.com/adminpb/Zhuzhyk/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/adminpb/Zhuzhyk/compare/v2.2.0...v2.3.0
