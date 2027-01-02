@@ -139,20 +139,24 @@ class LocalCommands:
         return AssistantReply(text=f"Розбуджу о {self.alarm.time}.", command="set_alarm",
                               alarm_time=self.alarm.time, alarm_message=self.alarm.message)
 
-    async def _timers(self, action: str, items=None, name: str = "") -> AssistantReply:
+    async def _timers(self, action: str, items=None, name: str = "") -> AssistantReply | None:
         name = name.strip(" «»")
         name = ALIASES.get(name, name)
         if action == "cancel":
             items = [{"name": name}]
         result = await self.timers.run({"action": action, "items": items})
         if not result.startswith("{"):
-            return AssistantReply(text="Не зміг оновити таймери. Перевір назви, тривалість і доступність сховища.")
+            # Nothing was changed: an unknown name («Скасуй таймер»), a name in use, or the storage.
+            return self._unsure("Не зміг оновити таймери. Перевір назви, тривалість і доступність сховища.")
         if action == "cancel":
             return AssistantReply(text=f"Скасував таймер «{name}».")
-        entries = [f"{t['name']} — {remaining(t['seconds_left'])}" for t in json.loads(result)["active"]
+        active = json.loads(result)["active"]
+        if not active:
+            return AssistantReply(text="Активних таймерів немає.")
+        entries = [f"{t['name']} — {remaining(t['seconds_left'])}" for t in active
                    if not name or normalize(t["name"]) == name]
-        if not entries:
-            return AssistantReply(text="Такого таймера немає." if name else "Активних таймерів немає.")
+        if not entries:   # «до пирога»: the rules do not know every case form, so they must not say it is not there
+            return self._unsure("Такого таймера немає.")
         return AssistantReply(text="Таймери. " + ", ".join(entries) + ".")
 
     async def _light(self, on: bool, target: str) -> AssistantReply | None:

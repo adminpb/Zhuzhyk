@@ -148,6 +148,22 @@ def test_what_the_rules_do_not_fully_understand_goes_to_the_model_untouched(tmp_
         assert len(brain.calls) == len(phrases)
 
 
+def test_a_timer_the_rules_cannot_name_goes_to_the_model_instead_of_a_wrong_answer(tmp_path):
+    brain = FakeBrain()
+    app = create_app(config(tmp_path), brain=brain)
+    with TestClient(app) as client:
+        app.state.speech.refresh_account = AsyncMock()
+        assert "немає" in chat(client, "Скільки лишилося до пирога?")["reply"]["text"]   # nothing runs: a true answer
+        chat(client, "Постав таймер Пиріг на 20 хвилин")
+        assert brain.calls == []
+        phrases = ["Скасуй таймер", "Скільки лишилося до пирога?", "Скасуй таймер пирога",
+                   "Постав таймер Пиріг на 5 хвилин"]
+        for phrase in phrases:
+            chat(client, phrase)
+        assert [call[1] for call in brain.calls] == phrases
+        assert [t.name for t in app.state.timers.items] == ["Пиріг"]
+
+
 def test_malformed_batches_and_dst_gaps_never_change_the_schedule(tmp_path):
     settings = config(tmp_path, timezone="Europe/Berlin", local_only=True)
     app = create_app(settings)
