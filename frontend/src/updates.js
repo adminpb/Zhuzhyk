@@ -33,3 +33,8 @@ export function updateMessage({ code, version }) {
 export function updateMaySpeak({ state, listenMode, paused, busy }) {
   return state === 'idle' && !paused && !busy && (!listenMode || listenMode === 'wake');
 }
+
+// Only a previously verified, still-pending native download can survive a transient failure.
+export function recoverUpdate(code, pending) {
+  return ['network', 'rate_limited', 'unavailable', 'download'].includes(code) ? pending() : null;
+}

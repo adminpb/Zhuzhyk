@@ -77,7 +77,7 @@ class UpdateChecker(
     fun takeJustUpdated(): String = justUpdated.also { justUpdated = "" }
 
     /** A downloaded, verified update waiting for the user, as JSON; "" when none. */
-    fun pendingJson(): String = ready?.let { readyJson(it).toString() } ?: ""
+    fun pendingJson(): String = ready?.takeIf { it.file.isFile }?.let { readyJson(it).toString() } ?: ""
 
     private fun status(code: String, version: String = "") {
         if (!manual || stopped) return

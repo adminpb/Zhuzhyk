@@ -9,7 +9,7 @@ import { EMOTION_NAMES } from './expressions/presets.js';
 import { ZhuzhykClient } from './network/client.js';
 import { World } from './world.js';
 import { createAlarm } from './alarm.js';
-import { updateIntent, updateMessage, updateMaySpeak } from './updates.js';
+import { recoverUpdate, updateIntent, updateMessage, updateMaySpeak } from './updates.js';
 import { createTimers } from './timers.js';
 import { createTimeSync } from './time/sync.js';
 import { setTimeZone, setDateLanguage } from './time/kyiv.js';
@@ -603,6 +603,7 @@ const justUpdated = native.takeJustUpdated();   // the first start after an upda
 let updateWaiting = native.pendingUpdate();     // {version}: downloaded and verified (UpdateChecker.kt)
 let updateTimer = 0;
 let updateNotice = '';
+let updateChecking = false;
 // The update dialog: «Оновити» opens the system installer, «Деталі» shows what is new, «Пізніше» waits for the
 // next start of the app. Driven by the remote (see the keydown handler).
 const dlg = {
@@ -699,7 +700,7 @@ dlg.later.addEventListener('click', () => { closeUpdateDialog(); subtitle('До�
 /** A new version is ready: at a quiet moment he says so and the dialog asks whether to update. */
 function offerUpdate() {
   clearTimeout(updateTimer);
-  if (!updateWaiting && !updateNotice) return;
+  if (!updateNotice && (!updateWaiting || updateChecking)) return;
   if (!paused && (updateNotice || updateWaiting?.manual)) {
     if (state === 'sleeping') touch();
     if (state === 'error') setState('idle');
@@ -714,6 +715,7 @@ function offerUpdate() {
     const text = updateNotice;
     updateNotice = '';
     say(text, 'uk', 'neutral', 'nod');
+    if (updateWaiting && !updateChecking) updateTimer = setTimeout(offerUpdate, 1200);
     return;
   }
   const u = updateWaiting;
@@ -722,17 +724,24 @@ function offerUpdate() {
   showUpdateDialog(u);
 }
 native.on('update.ready', (u) => {
+  updateChecking = false;
   native.ackUpdate();
   updateNotice = '';
   updateWaiting = u;
   offerUpdate();
 });
 native.on('update.status', (p) => {
+  updateChecking = ['checking', 'busy', 'downloading'].includes(p.code);
   if (p.code === 'checking') {
+    clearTimeout(updateTimer);
     updateNotice = '';
-    updateWaiting = null;
+    if (dlgOpen) closeUpdateDialog();
     if (!voiceBusy()) subtitle(updateMessage(p), 'hint', 5000);
     return;
+  }
+  if (!updateChecking) {
+    updateWaiting = recoverUpdate(p.code, native.pendingUpdate);
+    if (updateWaiting) native.ackUpdate();
   }
   updateNotice = updateMessage(p);
   offerUpdate();
