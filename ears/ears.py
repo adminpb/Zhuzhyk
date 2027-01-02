@@ -43,7 +43,7 @@ import websockets
 
 from barge import Barge
 from beat import Beat
-from calls import called
+from calls import called, maybe_next
 from respeaker import ReSpeaker, in_range, parse_range
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -257,6 +257,7 @@ class Recording:
     async def peek(self) -> None:
         """«Жужику, далі» counts at once: with people talking in the room the quiet after it may never come."""
         t0 = time.monotonic()
+        alone = False        # «наступна» and nothing after it at the last look
         while not self.quick:
             await asyncio.sleep(PEEK_STEP)
             heard = self.speech[-PEEK_FRAMES:]
@@ -264,9 +265,16 @@ class Recording:
                 continue
             try:
                 r = await self.ears.transcribe(np.concatenate(heard), self.lang, "glance")
-                call = called(str(r.json().get("text") or "")) if r.status_code == 200 else None
+                text = str(r.json().get("text") or "") if r.status_code == 200 else ""
             except (httpx.HTTPError, ValueError):
                 continue
+            call = called(text)
+            if maybe_next(text):
+                if alone:    # twice the same: it is not the beginning of «наступного тижня…»
+                    call = "Жужику, далі", True
+                alone = True
+            else:
+                alone = False
             if call and call[1] and self.mode == "music":
                 log.info("music: a simple word, %d ms after his name", (time.monotonic() - t0) * 1000)
                 self.quick = call[0]

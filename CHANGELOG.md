@@ -16,6 +16,33 @@ All notable changes to Zhuzhyk are documented here. The format follows
 - Одноразові QR-запрошення для браузерів, окремі токени TV, перегляд і відкликання доступу на ПК.
   One-time browser pairing links, per-TV credentials, device listing and revocation from the home server.
 
+## [2.4.2] - 2027-01-02
+
+### Changed / Змінено
+
+- ⏲️ Таймер, що закінчився, дзвенить і нагадує про себе до чотирьох разів, кожні 30 секунд, поки його не почують. Досить
+  сказати «Стоп» чи «Чую», звернутися до Жужика з будь-чим іншим, натиснути OK або торкнутися екрана. Раніше він казав це
+  лише раз, і з іншої кімнати таймер можна було пропустити.
+  A finished timer chimes and repeats up to four times, every 30 seconds, until somebody says «стоп», talks to him,
+  presses OK or touches the screen. It used to be said only once.
+
+### Fixed / Виправлено
+
+- Під музику «Жужику, наступного тижня буде дощ?» більше не перемикає пісню. Сама «наступна» перемикає, щойно ясно, що
+  далі нічого не сказано; «далі» й «наступна пісня» спрацьовують одразу, як і раніше. (Вуха на ПК: перезапустіть `ears`.)
+  Over music a question that begins with «наступного…» no longer skips the song. Restart `ears` on the PC.
+
+## [2.4.1] - 2027-01-02
+
+### Fixed / Виправлено
+
+- ТВ шукає новий APK при запуску, після пробудження і кожні чотири години у відкритому застосунку. Пасивне прослуховування через `ears` більше не блокує пропозицію. ПК типово перевіряє реліз кожні 240 хвилин. Для переходу оновіть Compose та сервіс `updater`.
+  TV checks on start, resume and every four hours. The PC updater also defaults to four hours.
+- Скажіть «Жужику, оновись», «Перевір оновлення» чи «Яка в тебе версія?» або натисніть **Перевірити оновлення** в налаштуваннях ТВ. Жужик повідомляє про завантаження й помилки. На старому APK перезапустіть застосунок і зачекайте хвилину.
+  Voice and remote checks report progress and failures. Restart older TV apps once to discover this release.
+- ТВ звіряє підпис APK з установленим застосунком, пакет, версію та SHA-256. Голос не запускає інсталятор. Підтвердьте оновлення пультом і в Android.
+  TV checks the signing certificate and requires on-screen confirmation.
+
 ## [2.4.0] - 2027-01-02
 
 ### Added / Додано
@@ -215,7 +242,8 @@ All notable changes to Zhuzhyk are documented here. The format follows
 - 🏷️ Версія в кутку екрана (`v.1.0.0`), єдине джерело версії - файл `VERSION`.
   The version in the screen corner (`v.1.0.0`), one source of truth - the `VERSION` file.
 
-[Unreleased]: https://github.com/adminpb/Zhuzhyk/compare/v2.4.0...HEAD
+[Unreleased]: https://github.com/adminpb/Zhuzhyk/compare/v2.4.1...HEAD
+[2.4.1]: https://github.com/adminpb/Zhuzhyk/compare/v2.4.0...v2.4.1
 [2.4.0]: https://github.com/adminpb/Zhuzhyk/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/adminpb/Zhuzhyk/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/adminpb/Zhuzhyk/compare/v2.1.1...v2.2.0

@@ -127,6 +127,9 @@ class ZhuzhykBridge(private val activity: MainActivity) {
     fun installUpdate() = activity.runOnUiThread { activity.updater.install() }
 
     @JavascriptInterface
+    fun checkAfterWake() = activity.runOnUiThread { activity.updater.onWake() }
+
+    @JavascriptInterface
     fun checkUpdate() = activity.runOnUiThread { activity.updater.checkNow() }
 
     /** May the app install updates (the TV's «Невідомі джерела» switch for Жужик)? */

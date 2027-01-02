@@ -53,6 +53,7 @@ class MainActivity : Activity() {
     private lateinit var webView: WebView
     private var pendingListenLang: String? = null
     private var returningFromSettings = false
+    private var checkAfterSettings = false
     private var loadedFromPc: Boolean? = null
     @Volatile private var currentUiUrl: String = LOCAL_UI
     /** The alarm (trusted epoch ms) that started or raised the app, until the page takes it. */
@@ -176,9 +177,16 @@ class MainActivity : Activity() {
         webView.loadUrl(url)
     }
 
+    @Suppress("DEPRECATION")
     fun openSettings() {
         returningFromSettings = true
-        startActivity(Intent(this, SettingsActivity::class.java))
+        startActivityForResult(Intent(this, SettingsActivity::class.java), REQ_SETTINGS)
+    }
+
+    @Deprecated("Activity result callback")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_SETTINGS) checkAfterSettings = resultCode == RESULT_OK
     }
 
     fun startListening(lang: String, mode: String = "push") {
@@ -332,7 +340,14 @@ class MainActivity : Activity() {
         }
         if (music.returned()) emit("music.returned", JSONObject())
         emit("lifecycle", JSONObject().put("state", "resume"))
-        if (::updater.isInitialized) updater.onResume()
+        if (::updater.isInitialized) {
+            updater.onResume()
+            // Activity results precede onResume. Do not send feedback to a paused WebView.
+            if (checkAfterSettings) {
+                checkAfterSettings = false
+                updater.checkNow()
+            }
+        }
     }
 
     override fun onPause() {
@@ -394,6 +409,7 @@ class MainActivity : Activity() {
         const val JS_TAG = "ZHUZHYK-JS"
         const val REQ_AUDIO = 501
         const val REQ_ALARM = 502
+        const val REQ_SETTINGS = 503
         const val ACTION_ALARM = "com.zhuzhyk.tv.ALARM"
         const val EXTRA_ALARM = "alarm"
         const val PC_RETRY_MS = 60_000L
