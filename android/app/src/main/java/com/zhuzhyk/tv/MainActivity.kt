@@ -53,6 +53,7 @@ class MainActivity : Activity() {
     private lateinit var webView: WebView
     private var pendingListenLang: String? = null
     private var returningFromSettings = false
+    private var checkAfterSettings = false
     private var loadedFromPc: Boolean? = null
     @Volatile private var currentUiUrl: String = LOCAL_UI
     /** The alarm (trusted epoch ms) that started or raised the app, until the page takes it. */
@@ -185,7 +186,7 @@ class MainActivity : Activity() {
     @Deprecated("Activity result callback")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQ_SETTINGS && resultCode == RESULT_OK) updater.checkNow()
+        if (requestCode == REQ_SETTINGS) checkAfterSettings = resultCode == RESULT_OK
     }
 
     fun startListening(lang: String, mode: String = "push") {
@@ -339,7 +340,14 @@ class MainActivity : Activity() {
         }
         if (music.returned()) emit("music.returned", JSONObject())
         emit("lifecycle", JSONObject().put("state", "resume"))
-        if (::updater.isInitialized) updater.onResume()
+        if (::updater.isInitialized) {
+            updater.onResume()
+            // Activity results precede onResume. Do not send feedback to a paused WebView.
+            if (checkAfterSettings) {
+                checkAfterSettings = false
+                updater.checkNow()
+            }
+        }
     }
 
     override fun onPause() {

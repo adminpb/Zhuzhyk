@@ -700,6 +700,10 @@ dlg.later.addEventListener('click', () => { closeUpdateDialog(); subtitle('До�
 function offerUpdate() {
   clearTimeout(updateTimer);
   if (!updateWaiting && !updateNotice) return;
+  if (!paused && (updateNotice || updateWaiting?.manual)) {
+    if (state === 'sleeping') touch();
+    if (state === 'error') setState('idle');
+  }
   if (!updateMaySpeak({ state, listenMode, paused,
     busy: !director.live || !greeted || command || stage.busy || voiceBusy() || cut || alarm.ringing || installing })) {
     updateTimer = setTimeout(offerUpdate, 1200);
@@ -721,13 +725,9 @@ native.on('update.ready', (u) => {
   native.ackUpdate();
   updateNotice = '';
   updateWaiting = u;
-  if (u.manual && state === 'error') setState('idle');
-  if (u.manual && state === 'sleeping' && !paused) touch();
   offerUpdate();
 });
 native.on('update.status', (p) => {
-  if (state === 'sleeping' && !paused) touch();
-  if (state === 'error') setState('idle');
   if (p.code === 'checking') {
     updateNotice = '';
     updateWaiting = null;
