@@ -92,6 +92,18 @@ class SettingsActivity : Activity() {
             text = "Пульт: ↑↓ — пункти, OK — змінити/ввести, BACK — вийти без збереження"
         }
         column.addView(statusView)
+        column.addView(row("Жужик " + BuildConfig.VERSION_NAME, button("Перевірити оновлення") {
+            if (!prefs.isConfigured || hostEdit.text.toString().trim() != prefs.host ||
+                portEdit.text.toString().toIntOrNull() != prefs.port || tokenEdit.text.toString().trim() != prefs.token ||
+                language != prefs.language || quality != prefs.quality || micMode != prefs.micMode ||
+                subtitles != prefs.subtitles || debug != prefs.debug || uiFromPc != prefs.uiFromPc) {
+                statusView.setTextColor(ERROR)
+                statusView.text = "Спершу збережіть налаштування підключення та зміни."
+            } else {
+                setResult(RESULT_OK)
+                finish()
+            }
+        }))
 
         setContentView(ScrollView(this).apply {
             setBackgroundColor(BG)

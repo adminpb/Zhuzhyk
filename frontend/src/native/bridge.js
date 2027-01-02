@@ -204,4 +204,5 @@ export function canInstallUpdates() {
   if (!N || typeof N.canInstallUpdates !== 'function') return null;
   try { return !!N.canInstallUpdates(); } catch { return null; }
 }
+export function checkAfterWake() { if (N && N.checkAfterWake) N.checkAfterWake(); }
 export function checkUpdate() { if (N && N.checkUpdate) N.checkUpdate(); }

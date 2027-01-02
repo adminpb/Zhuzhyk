@@ -66,6 +66,8 @@ jobs:
           python -m pytest -q
       - name: Updater tests
         run: python -m pytest -q updater
+      - name: Ears tests
+        run: pip install -q numpy && python -m pytest -q ears
       - uses: actions/setup-node@v5
         with:
           node-version: "22"
@@ -116,7 +118,7 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon --console=plain
+          ./gradlew testDebugUnitTest assembleRelease --no-daemon --console=plain
 
       - name: Check and rename
         run: |

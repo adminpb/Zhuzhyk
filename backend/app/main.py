@@ -22,6 +22,7 @@ from .alarm import Alarm
 from .config import Settings, get_settings
 from .contract import (
     API_VERSION,
+    AssistantReply,
     AvatarState,
     ChatRequest,
     ChatResponse,
@@ -42,7 +43,7 @@ from .ntp import RETRY_SECONDS as NTP_RETRY_SECONDS, Ntp
 from .weather import RETRY_SECONDS as WEATHER_RETRY_SECONDS, Weather
 from .page import CHECK_SECONDS as PAGE_CHECK_SECONDS
 from .page import Page
-from .updates import Updates
+from .updates import Updates, update_intent
 from .ears import Ears
 from .house import House
 from .household import Household
@@ -253,6 +254,13 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
         store: SessionStore = request_app.state.sessions
         s = store.get_or_create(session_id)
         async with s.lock:   # one turn at a time per conversation (HTTP and a reconnected WS can overlap)
+            # Browsers and older, bundled TV pages cannot initiate a native check by voice.
+            intent = update_intent(text)
+            if intent:
+                answer = f"На ПК у мене версія {APP_VERSION}. Версію ТВ видно в кутку екрана."
+                if intent == "check":
+                    answer = await request_app.state.updates.spoken_status()
+                return s, AssistantReply(text=answer)
             return s, await _turn(request_app, s, text, language, utterance_id, situation)
 
     async def _turn(request_app: FastAPI, s: Session, text: str, language: str | None,
@@ -484,10 +492,10 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
         return {"version": APP_VERSION, "versionCode": APP_VERSION_CODE}
 
     @app.get("/api/update", dependencies=[Depends(require_token)])
-    async def update(request: Request):
+    async def update(request: Request, refresh: bool = False):
         """The newest release for the TV app's self-update: {version, versionCode, apk_url, sha256, notes}.
-        Offline or GitHub unreachable: the running version (= nothing newer)."""
-        return await request.app.state.updates.latest()
+        Read status before interpreting a cached version or the offline fallback."""
+        return await request.app.state.updates.latest(refresh=refresh)
 
     @app.get("/api/config", dependencies=[Depends(require_token)])
     async def config(request: Request):

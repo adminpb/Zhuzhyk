@@ -1,6 +1,6 @@
 """Zhuzhyk auto-updater: keeps the PC's backend + voice containers on the newest GitHub release.
 
-Once, when it starts (that is, when the PC and Docker start), it asks GitHub for the latest release of UPDATE_REPO (unauthenticated, with
+At startup and every four hours by default, it asks GitHub for the latest release of UPDATE_REPO (unauthenticated, with
 ETag so unchanged answers do not count against the 60 requests/hour limit), compares it with the version the
 running backend reports (/health), and when the release is newer runs
 
@@ -28,8 +28,8 @@ from datetime import datetime
 from http.client import HTTPException
 
 REPO = os.environ.get("UPDATE_REPO", "adminpb/zhuzhyk").strip().strip("/")
-# 0 (the default): check once, when the updater starts, and not again until the next start. N > 0: every N minutes.
-MINUTES = int(os.environ.get("UPDATE_INTERVAL_MIN", "0") or 0)
+# 0: check once, when the updater starts, and not again until the next start. N > 0: every N minutes.
+MINUTES = int(os.environ.get("UPDATE_INTERVAL_MIN") or 240)
 ONCE = MINUTES <= 0
 INTERVAL = max(5, 10 if ONCE else MINUTES) * 60   # once: how soon to try again when GitHub or the pull failed
 ONCE_TRIES = 6                                     # once: give up after this many failed tries (about an hour)
