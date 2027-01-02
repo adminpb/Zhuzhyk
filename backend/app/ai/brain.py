@@ -12,7 +12,6 @@ import anthropic
 from pydantic import ValidationError
 
 from .. import season
-from .. import house as house_mod
 from .. import music as music_mod
 from .. import timers as timer_mod
 from .. import household as household_mod
@@ -78,7 +77,7 @@ class ClaudeBrain:
         if self._s.web_search:
             tools.append(SEARCH_TOOL)
         if self._house is not None and self._house.devices:
-            tools.extend(house_mod.TOOLS)
+            tools.extend(self._house.tools())
         if self._music is not None:
             tools.append(music_mod.TOOL)
         if self._timers is not None:
