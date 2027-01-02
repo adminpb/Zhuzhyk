@@ -45,8 +45,8 @@ class Prefs(context: Context) {
         get() = sp.getInt(KEY_LAST_VERSION_CODE, 0)
         set(v) = sp.edit().putInt(KEY_LAST_VERSION_CODE, v).apply()
 
-    val httpUrl: String get() = "http://$host:$port"
-    val wsUrl: String get() = "ws://$host:$port/ws"
+    val httpUrl: String get() = if (token.startsWith("zd_")) "https://$host:$port" else "http://$host:$port"
+    val wsUrl: String get() = if (token.startsWith("zd_")) "wss://$host:$port/ws" else "ws://$host:$port/ws"
     val isConfigured: Boolean get() = token.isNotBlank() && host.isNotBlank()
 
     fun toJson(): String = JSONObject()

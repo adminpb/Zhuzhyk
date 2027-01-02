@@ -39,6 +39,8 @@ export function getConfig() {
   }
   // Legacy preview links: clear the token from the address bar and history immediately.
   const q = new URLSearchParams(location.search);
+  const invitation = new URLSearchParams(location.hash.slice(1)).get('pair');
+  if (invitation) history.replaceState(null, '', location.pathname + location.search);
   if (q.get('token')) {
     sessionStorage.setItem('zhuzhyk.token', q.get('token'));
     q.delete('token');
@@ -49,8 +51,9 @@ export function getConfig() {
   return {
     httpUrl: `${location.protocol.startsWith('http') ? location.protocol : 'http:'}//${origin}`,
     wsUrl: `${wsProto}//${origin}/ws`,
-    token: sessionStorage.getItem('zhuzhyk.token') || localStorage.getItem('zhuzhyk.token') || localStorage.getItem('shushyk.token') || '',
-    room: q.get('room') === '1',
+    token: invitation ? '' : sessionStorage.getItem('zhuzhyk.token') || localStorage.getItem('zhuzhyk.token') || localStorage.getItem('shushyk.token') || '',
+    invitation,
+    room: q.get('room') === '1' && !sessionStorage.getItem('zhuzhyk.token')?.startsWith('zd_'),
     language: q.get('lang') || 'uk',
     quality: q.get('quality') || 'auto',
     subtitles: q.get('subtitles') !== '0',
