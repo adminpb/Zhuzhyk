@@ -10,6 +10,7 @@ Configured with HA_URL and HA_TOKEN (a long-lived access token from the HA user 
 from __future__ import annotations
 
 import asyncio
+import difflib
 import fnmatch
 import json
 import logging
@@ -20,6 +21,7 @@ from typing import Any
 import httpx
 import websockets
 
+from . import wled
 from .config import Settings
 
 log = logging.getLogger("zhuzhyk.house")
@@ -37,7 +39,8 @@ RISKY_DOMAINS = {"lock", "alarm_control_panel"}
 RISKY_COVERS = {"garage", "gate", "door"}
 KEEP_ATTRS = ("brightness", "color_temp_kelvin", "current_temperature", "temperature", "target_temp_low",
               "target_temp_high", "hvac_action", "current_position", "percentage", "volume_level", "media_title",
-              "unit_of_measurement", "device_class", "battery_level", "options")
+              "unit_of_measurement", "device_class", "battery_level", "options", "effect")
+BACK_TTL = 12 * 3600       # s: how long «поверни як було» remembers the light before his first mode
 
 TOOLS = [
     {
@@ -79,6 +82,8 @@ class House:
         self.aliases = {k.strip().lower(): v.strip() for k, _, v in
                         (a.partition("=") for a in settings.ha_room_aliases.split(",")) if k.strip() and v.strip()}
         self.rooms: dict[str, dict[str, int]] = {}   # vacuum entity_id -> room name -> segment id (Roborock map)
+        self.modes: dict[str, dict[str, Any]] = {}   # WLED light -> its effects, and the entities of palette, speed, intensity
+        self.before: dict[str, dict[str, Any]] = {}  # WLED light -> how it was before his first mode
         self.client = client or httpx.AsyncClient(timeout=10.0)
         self.devices: dict[str, dict[str, Any]] = {}   # entity_id -> {name, area, domain, device_class}
         self.read_at = 0.0
@@ -124,12 +129,26 @@ class House:
             area = e.get("area_id") or device_area.get(e.get("device_id"))
             found[eid] = {"name": attrs.get("friendly_name") or eid, "area": area_name.get(area, ""),
                           "domain": eid.split(".", 1)[0], "device_class": attrs.get("device_class", "")}
+        modes = {}
+        for eid in (e for e in found if e.startswith("light.") and reg.get(e, {}).get("platform") == "wled"):
+            effects = [e for e in states[eid].get("attributes", {}).get("effect_list") or [] if e != "RSVD"]
+            if effects:
+                device = reg[eid].get("device_id")
+                same = [e for e in entities if device and e.get("device_id") == device
+                        and e.get("platform") == "wled" and not e.get("disabled_by") and not e.get("hidden_by")
+                        and e["entity_id"] in states
+                        and not any(fnmatch.fnmatchcase(e["entity_id"], p) for p in self.exclude)]
+                modes[eid] = {"effects": effects, **{key: next((e["entity_id"] for e in same if e["entity_id"].startswith(
+                    domain + ".") and e.get("translation_key") == tk), "") for key, domain, tk in (
+                    ("palette", "select", "color_palette"), ("speed", "number", "speed"),
+                    ("intensity", "number", "intensity"))}}
         rooms = {}
         for eid in (e for e in found if e.startswith("vacuum.")):
             try:
                 rooms[eid] = await self._vacuum_rooms(eid)
             except Exception as e:  # noqa: BLE001 - not a Roborock or no map yet: no room cleaning for it
                 log.info("no rooms for %s: %s", eid, str(e)[:120])
+        self.modes = modes
         self.devices, self.rooms, self.read_at, self.error = found, {k: v for k, v in rooms.items() if v}, time.monotonic(), ""
         log.info("home assistant: Жужик sees %d entities", len(found))
 
@@ -165,6 +184,9 @@ class House:
         r.raise_for_status()
         return r.json()
 
+    def tools(self) -> list[dict[str, Any]]:
+        return TOOLS + ([wled.TOOL] if self.modes else [])
+
     def catalog(self) -> str:
         """The «Дім» block for the model: every entity with its area, grouped by area."""
         if not self.devices:
@@ -180,7 +202,8 @@ class House:
             vac += (f" Кімнати пилососа {self.devices[eid]['name']} ({eid}): {names}; прибрати кімнати: home_control "
                     f"service clean_rooms, data {{\"rooms\": [...], \"repeat\": 1-3}}.")
         return (f"Дім (Home Assistant): ось пристрої, якими ти можеш керувати через home_control і стан яких бачиш "
-                f"через home_status. {rooms}.{vac}")
+                f"через home_status. {rooms}.{vac}"
+                + (wled.guide(", ".join(f"{self.devices[e]['name']} ({e})" for e in self.modes)) if self.modes else ""))
 
     # ---------------------------------------------------------------- the tools
     async def run(self, name: str, args: dict[str, Any]) -> str:
@@ -194,6 +217,9 @@ class House:
                 return await self._status(ids)
             if name == "home_control":
                 return await self._control(args)
+            if name == "light_modes":
+                have = {e for m in self.modes.values() for e in m["effects"]}
+                return wled.describe(args.get("groups") or [], have)
             return f"unknown tool {name}"
         except httpx.HTTPStatusError as e:
             return f"Home Assistant refused: HTTP {e.response.status_code} {e.response.text[:200]}"
@@ -222,6 +248,63 @@ class House:
         r.raise_for_status()
         log.info("home: %s cleans %s x%d", eid, names, repeat)
         return json.dumps({"done": True, "cleaning": names, "repeat": repeat}, ensure_ascii=False)
+
+    # ---------------------------------------------------------------- the modes of a WLED light
+    async def _call(self, service: str, data: dict[str, Any]) -> None:
+        r = await self.client.post(f"{self.url}/api/services/{service}", headers=self._headers(), json=data)
+        r.raise_for_status()
+
+    async def _set_effect(self, eid: str, data: dict[str, Any]) -> str:
+        m = self.modes.get(eid)
+        if not m:
+            return f"{eid} has no modes"
+        effect = _named(data.get("effect"), m["effects"])
+        if not effect:
+            near = difflib.get_close_matches(str(data.get("effect")), m["effects"], 5, 0.4)
+            return f"no mode {data.get('effect')!r}" + (f"; close ones: {', '.join(near)}" if near else "; see light_modes")
+        states = {s["entity_id"]: s for s in await self._get("/api/states")}
+        palettes = states.get(m["palette"], {}).get("attributes", {}).get("options") or []
+        palette = _named(data.get("palette") or "Default", palettes)
+        if palettes and not palette:
+            return f"no palette {data['palette']!r}; the palettes are: {', '.join(palettes)}"
+        look: dict[str, Any] = {"effect": effect, "palette": palette}
+        for key in ("speed", "intensity"):
+            look[key] = _clamp(data.get(key), 0, 255, 128)
+        if data.get("brightness_pct") is not None:
+            look["brightness"] = round(_clamp(data["brightness_pct"], 1, 100, 50) * 255 / 100)
+        if isinstance(data.get("rgb_color"), list) and len(data["rgb_color"]) == 3:
+            look["rgb_color"] = [_clamp(c, 0, 255, 0) for c in data["rgb_color"]]
+        if time.monotonic() - self.before.get(eid, {}).get("at", -BACK_TTL) >= BACK_TTL:
+            st, a = states.get(eid, {}), states.get(eid, {}).get("attributes", {})
+            self.before[eid] = {"at": time.monotonic(), "on": st.get("state") == "on", "look": {
+                k: v for k, v in {"effect": a.get("effect"), "brightness": a.get("brightness"),
+                                  "rgb_color": a.get("rgb_color"),
+                                  **{k: states.get(m[k], {}).get("state") for k in ("palette", "speed", "intensity")}
+                                  }.items() if v not in (None, "unknown", "unavailable")}}
+        await self._show(eid, look)
+        return json.dumps({"done": True, **look, "hears_music": effect in wled.HEARS_SOUND}, ensure_ascii=False)
+
+    async def _show(self, eid: str, look: dict[str, Any]) -> None:
+        """Palette and speed first, the mode last: the new mode never starts in the old colours."""
+        m = self.modes[eid]
+        if m["palette"] and look.get("palette"):
+            await self._call("select/select_option", {"entity_id": m["palette"], "option": look["palette"]})
+        for key in ("speed", "intensity"):
+            if m[key] and look.get(key) is not None:
+                await self._call("number/set_value", {"entity_id": m[key], "value": float(look[key])})
+        await self._call("light/turn_on", {"entity_id": eid, **{
+            k: look[k] for k in ("effect", "brightness", "rgb_color") if look.get(k) is not None}})
+        log.info("home: light effect applied")
+
+    async def _effect_back(self, eid: str) -> str:
+        was = self.before.get(eid)
+        if not was or time.monotonic() - was["at"] >= BACK_TTL:
+            return "nothing to return to: you have not changed this light's mode lately"
+        await self._show(eid, was["look"])
+        if not was["on"]:
+            await self._call("light/turn_off", {"entity_id": eid})
+        self.before.pop(eid, None)
+        return json.dumps({"done": True, "on": was["on"], **was["look"]}, ensure_ascii=False)
 
     async def _departure(self) -> str:
         """Only selected visible devices. Missing readings are reported separately."""
@@ -313,6 +396,10 @@ class House:
             return f"{eid} can only be read"
         if service == "clean_rooms":
             return await self._clean_rooms(eid, dict(a.get("data") or {}))
+        if service == "set_effect":
+            return await self._set_effect(eid, dict(a.get("data") or {}))
+        if service == "effect_back":
+            return await self._effect_back(eid)
         risky = (service in RISKY_SERVICES and (domain != "cover" or self.devices[eid]["device_class"] in RISKY_COVERS)) \
             or (domain in RISKY_DOMAINS and service not in {"lock", "alarm_arm_away", "alarm_arm_home", "alarm_arm_night"})
         if risky and not a.get("confirmed"):
@@ -324,3 +411,15 @@ class House:
         log.info("home: %s.%s %s%s", domain, service, eid, " (confirmed)" if risky else "")
         changed = [s for s in r.json() if s.get("entity_id") == eid]
         return json.dumps({"done": True, "state": changed[0]["state"] if changed else None}, ensure_ascii=False)
+
+
+def _named(wanted: Any, names: list[str]) -> str:
+    """The name as the device spells it, however the model wrote its capitals; "" when there is none."""
+    return next((n for n in names if n.lower() == str(wanted or "").strip().lower()), "")
+
+
+def _clamp(value: Any, low: int, high: int, default: int) -> int:
+    try:
+        return min(high, max(low, int(float(value))))
+    except (TypeError, ValueError, OverflowError):
+        return default

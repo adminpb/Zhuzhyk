@@ -9,6 +9,8 @@ All notable changes to Zhuzhyk are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.4.0] - 2027-01-02
+
 ### Added / Додано
 
 - Браузерний клієнт для ПК і телефону має форму підключення, чат і кнопку виходу.
@@ -21,8 +23,22 @@ All notable changes to Zhuzhyk are documented here. The format follows
   нагадування Home Assistant описані в [посібнику](docs/household.md).
   The household guide covers shopping, item locations, spoken notes, departure checks and sensor reminders.
 
+- 💡 Жужик знає всі 180 режимів LED-стрічки на WLED (через Home Assistant): які справді чують музику мікрофоном
+  стрічки, а які рухаються самі, і що пасує до танців, джазу, затишного вечора, свят чи сну. Сам підбирає режим, палітру,
+  швидкість, силу і яскравість. «Поверни як було» повертає попереднє світло. Різке блимання вмикає лише на пряме прохання.
+  He knows all 180 modes of a WLED light (through Home Assistant): which ones really hear the music and what suits the
+  moment. He picks the mode, palette, speed, intensity and brightness himself, and can put the light back as it was.
+
+### Changed / Змінено
+
+- ⏭️ Під музику «Жужику, далі», «пауза» чи «стоп» виконує одразу, не чекаючи тиші: раніше, коли в кімнаті говорили,
+  він міг слухати до 15 секунд. Інші прохання, як і раніше, дослуховує до кінця. (Вуха на ПК.)
+  Over music «next», «pause» or «stop» after his name are obeyed at once, without waiting for the room to go quiet.
+
 ### Fixed / Виправлено
 
+- Палітра, швидкість і сила WLED враховують `HA_EXCLUDE` та належність до конкретного пристрою.
+  WLED controls honor exclusions and require a matching device ID.
 - Оновлення потребує підтвердження версії працюючого сервера й готовності сервісу голосу.
   Тест прогнозу має фіксовану дату. CI запускає тести оновлення й інтерфейсу.
   The updater checks live services. Weather tests use a fixed date and CI covers updater and frontend behavior.
@@ -192,7 +208,8 @@ All notable changes to Zhuzhyk are documented here. The format follows
 - 🏷️ Версія в кутку екрана (`v.1.0.0`), єдине джерело версії - файл `VERSION`.
   The version in the screen corner (`v.1.0.0`), one source of truth - the `VERSION` file.
 
-[Unreleased]: https://github.com/adminpb/Zhuzhyk/compare/v2.3.0...HEAD
+[Unreleased]: https://github.com/adminpb/Zhuzhyk/compare/v2.4.0...HEAD
+[2.4.0]: https://github.com/adminpb/Zhuzhyk/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/adminpb/Zhuzhyk/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/adminpb/Zhuzhyk/compare/v2.1.1...v2.2.0
 [2.1.1]: https://github.com/adminpb/Zhuzhyk/compare/v2.1.0...v2.1.1

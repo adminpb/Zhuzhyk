@@ -63,6 +63,8 @@ NO_SPEECH_MS = 7000
 MAX_SPEECH_MS = 15000
 MUSIC_WINDOW_FRAMES = 200      # 4 s looked through for his name while music plays
 MUSIC_STEP = 0.9               # seconds between two looks
+PEEK_STEP = 0.6                # the same, while the phrase after his name goes on: is it a simple word?
+PEEK_FRAMES = 300              # 6 s looked through then
 BEAT_STEP = 2.0                # seconds between two words about the beat
 
 log = logging.getLogger("ears")
@@ -225,9 +227,21 @@ class Recording:
         self.clock_reset = False
         self.t_speech = self.t_end = 0.0   # monotonic: the phrase, for its direction
 
+        self.speech: list[np.ndarray] = []
+        self.quick = ""      # mode music: «Жужику, далі», found before the phrase ended
+
     async def run(self) -> None:
+        peek = asyncio.create_task(self.peek()) if self.mode == "music" else None
         try:
-            pcm = await self.record()
+            try:
+                pcm = await self.record()
+            finally:
+                if peek is not None:
+                    peek.cancel()
+            if self.quick and not self.cancelled:
+                self.ears.window.clear()   # or the same words are found there once more
+                await self.emit("stt.result", {"text": self.quick, "utterance_id": None, "speaker": {}})
+                return
             if pcm is None or self.cancelled:
                 return
             await self.emit("stt.processing")
@@ -239,6 +253,23 @@ class Recording:
         finally:
             if not self.cancelled:
                 await self.emit("stt.end", {"mode": self.mode})
+
+    async def peek(self) -> None:
+        """«Жужику, далі» counts at once: with people talking in the room the quiet after it may never come."""
+        t0 = time.monotonic()
+        while not self.quick:
+            await asyncio.sleep(PEEK_STEP)
+            heard = self.speech[-PEEK_FRAMES:]
+            if not heard or self.mode != "music":
+                continue
+            try:
+                r = await self.ears.transcribe(np.concatenate(heard), self.lang, "glance")
+                call = called(str(r.json().get("text") or "")) if r.status_code == 200 else None
+            except (httpx.HTTPError, ValueError):
+                continue
+            if call and call[1] and self.mode == "music":
+                log.info("music: a simple word, %d ms after his name", (time.monotonic() - t0) * 1000)
+                self.quick = call[0]
 
     async def emit(self, type_: str, payload: dict | None = None) -> None:
         await self.ears.send_event(type_, payload or {})
@@ -254,7 +285,7 @@ class Recording:
         if ears.ambient > 0:
             noise = min(noise, ears.ambient * 2)   # someone may already be talking: never take that as noise
         pre = deque(ears.preroll, maxlen=PREROLL_FRAMES)
-        speech: list[np.ndarray] = []
+        speech = self.speech
         loud = quiet = voiced = frames = 0
         started = False
         t0 = time.monotonic()
@@ -268,7 +299,7 @@ class Recording:
         else:
             await self.emit("stt.ready", {"mode": self.mode})
         log.info("listening %s (noise rms=%.0f)", self.mode, noise)
-        while not self.cancelled:
+        while not self.cancelled and not self.quick:
             if self.clock_reset:
                 self.clock_reset, t0 = False, time.monotonic()
             # room: awake, always listening for his name; starts as strictly as wake, ends like a conversation
@@ -325,7 +356,7 @@ class Recording:
                 log.info("speech ends: %d ms, voiced %d ms", spoke, voiced * 20)
                 self.t_speech, self.t_end = t_speech, time.monotonic()
                 break
-        if self.cancelled or not speech:
+        if self.cancelled or self.quick or not speech:
             return None
         return np.concatenate(speech)
 
