@@ -25,6 +25,7 @@ import time
 import urllib.error
 import urllib.request
 from datetime import datetime
+from http.client import HTTPException
 
 REPO = os.environ.get("UPDATE_REPO", "adminpb/zhuzhyk").strip().strip("/")
 # 0 (the default): check once, when the updater starts, and not again until the next start. N > 0: every N minutes.
@@ -37,6 +38,8 @@ TAG = os.environ.get("ZHUZHYK_TAG", "latest").strip() or "latest"
 SERVICES = os.environ.get("UPDATE_SERVICES", "backend voice").split()
 PROJECT_DIR = os.environ.get("PROJECT_DIR", "/project")
 HEALTH_URL = os.environ.get("BACKEND_HEALTH_URL", "http://backend:8000/health")
+VOICE_HEALTH_URL = os.environ.get("VOICE_HEALTH_URL", "http://voice:8001/health")
+READY_TIMEOUT = 180
 TOKEN = os.environ.get("GITHUB_TOKEN", "").strip()
 SEMVER = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)")
 WIN_PATH = re.compile(r"^[A-Za-z]:[\\/]")
@@ -116,15 +119,32 @@ def host_project_dir(info: dict) -> str:
     return src.rstrip("/") or ""
 
 
-def running_version(project: str) -> str | None:
-    """The version the running backend reports; else its image's OCI version label."""
+def health(url: str, deadline: float | None = None) -> dict:
+    timeout = 10 if deadline is None else min(10, deadline - time.monotonic())
+    if timeout <= 0:
+        return {}
     try:
-        with urllib.request.urlopen(HEALTH_URL, timeout=10) as r:
-            v = json.load(r).get("version")
-            if v:
-                return str(v)
-    except Exception:  # noqa: BLE001
-        pass
+        with urllib.request.urlopen(url, timeout=timeout) as r:
+            data = json.load(r)
+            return data if isinstance(data, dict) else {}
+    except (OSError, HTTPException, ValueError):
+        return {}
+
+
+def backend_version(deadline: float | None = None) -> str | None:
+    data = health(HEALTH_URL, deadline)
+    version = data.get("version")
+    if data.get("status") == "ok" and isinstance(version, str) and parse(version):
+        return version
+    return None
+
+
+def voice_ready(deadline: float | None = None) -> bool:
+    return "voice" not in SERVICES or health(VOICE_HEALTH_URL, deadline).get("ok") is True
+
+
+def image_version(project: str) -> str | None:
+    """The OCI label can identify an older image while the backend is down. Only /health confirms readiness."""
     p = run("docker", "ps", "-q", "--filter", f"label=com.docker.compose.project={project}",
             "--filter", "label=com.docker.compose.service=backend", timeout=30)
     cid = p.stdout.split()[0] if p.returncode == 0 and p.stdout.split() else ""
@@ -153,13 +173,17 @@ def update(project: str, host_dir: str, version: str) -> bool:
     if p.returncode != 0:
         log(f"recreate failed: {p.stderr.strip()[-800:]}")
         return False
-    for _ in range(36):                # up to 3 minutes for the new backend to answer
-        time.sleep(5)
-        if running_version(project) == version:
+    deadline = time.monotonic() + READY_TIMEOUT
+    current = None
+    while time.monotonic() < deadline:
+        current = backend_version(deadline)
+        if current == version and voice_ready(deadline) and time.monotonic() <= deadline:
             log(f"done: Zhuzhyk {version} is running")
             return True
-    log(f"containers recreated, but the backend does not report {version} yet (check: docker compose logs backend)")
-    return True
+        time.sleep(max(0, min(5, deadline - time.monotonic())))
+    reason = "voice is not ready" if current == version else f"backend did not confirm {version}"
+    log(f"update unconfirmed: {reason} (check: docker compose logs {' '.join(SERVICES)})")
+    return False
 
 
 def main() -> None:
@@ -190,11 +214,12 @@ def main() -> None:
     failures = tries = 0
     while True:
         tries += 1
-        settled = False   # once: this start's check is over (up to date, updated, or nothing to compare)
+        settled = False
         latest, wait = latest_release()
-        current = running_version(project)
         if latest and parse(latest):
-            if not parse(current or ""):
+            live = backend_version()
+            current = live or image_version(project)
+            if not current:
                 log(f"latest {latest}; running version unknown (backend down or a local build): not touching it")
             elif parse(latest) > parse(current):
                 try:
@@ -208,11 +233,14 @@ def main() -> None:
                 else:
                     failures += 1
                     wait = min(INTERVAL, 300 * 2 ** min(failures, 3))
+            elif not live or not voice_ready():
+                log(f"version {current} found, waiting for service health")
             else:
                 log(f"up to date ({current}; latest release {latest})")
                 settled = True
         if ONCE and (settled or tries >= ONCE_TRIES):
-            log("checked at start; the next check is at the next start")
+            result = "checked at start" if settled else f"unconfirmed after {tries} attempts"
+            log(f"{result}; the next check is at the next start")
             while True:
                 time.sleep(86400)
         time.sleep(wait)

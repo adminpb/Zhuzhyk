@@ -6,3 +6,7 @@ android/
 *.zip
 mi-tv-ai-companion-android-starter/
 .env
+data/
+ears/.venv/
+**/*.log
+**/*.log.*

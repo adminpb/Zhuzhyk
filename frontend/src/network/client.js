@@ -3,11 +3,13 @@
 const PING_MS = 10000;
 
 export class ZhuzhykClient extends EventTarget {
-  constructor(wsUrl, token) {
+  constructor(wsUrl, token, nativeTV) {
     super();
     this.wsUrl = wsUrl;
     this.token = token;
-    this.sessionId = localStorage.getItem('zhuzhyk.session') || localStorage.getItem('shushyk.session') || '';
+    this.nativeTV = nativeTV;
+    this.storage = nativeTV ? localStorage : sessionStorage;
+    this.sessionId = this.storage.getItem('zhuzhyk.session') || this.storage.getItem('shushyk.session') || '';
     this.backoff = 1000;
     this.seq = 0;
     this.closedByUs = false;
@@ -19,6 +21,7 @@ export class ZhuzhykClient extends EventTarget {
     if (this.closedByUs) return;   // closed for good (settings changed): a pending retry must not revive it
     clearTimeout(this.retry);
     const url = new URL(this.wsUrl);
+    url.searchParams.set('client', this.nativeTV ? 'tv' : document.hidden ? 'hidden' : 'browser');
     url.searchParams.set('token', this.token);
     if (this.sessionId) url.searchParams.set('session_id', this.sessionId);
     let ws;
@@ -39,7 +42,7 @@ export class ZhuzhykClient extends EventTarget {
       try { msg = JSON.parse(e.data); } catch { return; }
       if (msg.type === 'session.ready') {
         this.sessionId = msg.payload.session_id;
-        localStorage.setItem('zhuzhyk.session', this.sessionId);
+        this.storage.setItem('zhuzhyk.session', this.sessionId);
       }
       this.emit(msg.type, msg.payload, msg.id);
     };
@@ -81,7 +84,7 @@ export class ZhuzhykClient extends EventTarget {
   }
 
   send(type, payload = {}) {
-    if (!this.connected) return null;
+    if (!this.connected || this.ws.readyState !== WebSocket.OPEN) return null;
     const id = `${type}-${++this.seq}`;
     this.ws.send(JSON.stringify({ v: 1, type, id, payload }));
     return id;

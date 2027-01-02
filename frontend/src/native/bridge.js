@@ -37,15 +37,20 @@ export function getConfig() {
   if (N) {
     try { return JSON.parse(N.getConfig()); } catch { /* fall through */ }
   }
-  // browser preview: same origin as the server, token from ?token= (remembered)
+  // Legacy preview links: clear the token from the address bar and history immediately.
   const q = new URLSearchParams(location.search);
-  if (q.get('token')) localStorage.setItem('zhuzhyk.token', q.get('token'));
+  if (q.get('token')) {
+    sessionStorage.setItem('zhuzhyk.token', q.get('token'));
+    q.delete('token');
+    history.replaceState(null, '', location.pathname + (q.size ? '?' + q : '') + location.hash);
+  }
   const wsProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const origin = location.protocol.startsWith('http') ? location.host : '127.0.0.1:8000';
   return {
     httpUrl: `${location.protocol.startsWith('http') ? location.protocol : 'http:'}//${origin}`,
     wsUrl: `${wsProto}//${origin}/ws`,
-    token: localStorage.getItem('zhuzhyk.token') || localStorage.getItem('shushyk.token') || '',   // shushyk.*: the name it had for a while
+    token: sessionStorage.getItem('zhuzhyk.token') || localStorage.getItem('zhuzhyk.token') || localStorage.getItem('shushyk.token') || '',
+    room: q.get('room') === '1',
     language: q.get('lang') || 'uk',
     quality: q.get('quality') || 'auto',
     subtitles: q.get('subtitles') !== '0',

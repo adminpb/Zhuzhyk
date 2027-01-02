@@ -78,6 +78,22 @@ class Alarm:
         log.info("alarm set for %s (%s), by %s", t, self._day_word(), self.who or "?")
         return self.payload()
 
+    def snooze(self, at: object, minutes: object) -> bool:
+        """Move only the alarm that is ringing, keeping seconds across midnight and DST."""
+        now = self.now_ms()
+        if self.at is None or at != self.at or not -1000 <= now - self.at <= EXPIRE_MS:
+            return False
+        if type(minutes) is not int or not 1 <= minutes <= 60:
+            return False
+        before = self.at, self.time, self.message
+        self.at = now + minutes * 60_000
+        self.time = datetime.fromtimestamp(self.at / 1000, self.tz).strftime("%H:%M")
+        self.message = "Час дрімоти минув. Прокидайся, соню!"
+        if not self._save():
+            self.at, self.time, self.message = before
+            return False
+        return True
+
     def cancel(self) -> bool:
         """Clears the alarm; True if there was one."""
         was = self.at is not None
@@ -132,17 +148,19 @@ class Alarm:
 
     # -- persistence
 
-    def _save(self) -> None:
+    def _save(self) -> bool:
         if not self.file:
-            return
+            return True
         try:
             self.file.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.file.with_suffix(".tmp")
             tmp.write_text(json.dumps({"at": self.at, "time": self.time, "message": self.message, "who": self.who},
                                       ensure_ascii=False), encoding="utf-8")
             tmp.replace(self.file)
+            return True
         except OSError as e:
             log.warning("alarm not saved: %s", e)
+            return False
 
     def _load(self) -> None:
         if not self.file:

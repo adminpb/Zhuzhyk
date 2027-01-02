@@ -9,6 +9,7 @@ import { EMOTION_NAMES } from './expressions/presets.js';
 import { ZhuzhykClient } from './network/client.js';
 import { World } from './world.js';
 import { createAlarm } from './alarm.js';
+import { createTimers } from './timers.js';
 import { createTimeSync } from './time/sync.js';
 import { setTimeZone, setDateLanguage } from './time/kyiv.js';
 import { createMusic } from './music.js';
@@ -114,6 +115,8 @@ let pendingReply = null;    // a reply that arrived while the mic was open
 let sleptAt = 0;
 let wokeAfterMin = 0;       // told to the server with the next words: "you were dozing, this voice woke you"
 let paused = false;
+let primary = native.isNative;
+let pcAvailable = false;
 let alarm = null;            // the alarm clock (alarm.js), made once the wall clock exists
 
 // Listening modes: 'push' (OK / the remote's voice key), 'follow' (a short window right after ZHUZHYK asked a
@@ -173,7 +176,6 @@ function touch(fromMic = false) {
   if (listenMode === 'wake' && !fromMic) { listenMode = null; native.stopListening(); }
   if (state === 'sleeping') wakeUp();
   if (!greeted && greetPending) greet();
-  if (alarm) alarm.interaction(fromMic ? 'voice' : 'key');   // a ringing alarm: they are up
   director.activity();
 }
 
@@ -206,10 +208,21 @@ const world = new World({
 alarm = createAlarm({
   THREE, clockGroup: world.clock.group, effects, native, face, head,
   send: (type, payload) => client.send?.(type, payload),
-  say: (text, language, emotion, gesture) => say(text, language, emotion, gesture),
+  say: (text, language, emotion, gesture) => {
+    say(text, language, emotion, gesture);
+    const id = speakingId;
+    return () => {
+      // A handover, touch or remote snooze can arrive during the wake-up phrase.
+      if (speakingId !== id || !voiceBusy()) return;
+      speakingId = null;
+      native.stopSpeaking();
+      finishSpeaking(true);
+    };
+  },
   wake: alarmWake,
   paused: () => paused,
-  morning: () => world.checkMorning(),
+  morning: () => { if (world.checkMorning()) world.offerMorning(); },
+  hint: (text) => subtitle(text, 'hint', 4500),
   log: (level, msg) => native.log(level, msg),
 });
 // Songs in the TV's YouTube app: his page is hidden then, and works on by timers and events (music.js).
@@ -224,13 +237,25 @@ const music = createMusic({
   free: () => state === 'idle' && !voiceBusy() && !listenMode && !command && !cut
     && !(asked && performance.now() - stateAt < 3000),
 });
+const timers = createTimers($('#timers'), {
+  ready: () => primary && greeted && (!paused || music.on) && (state === 'idle' || state === 'sleeping')
+    && !voiceBusy() && !command && !cut && !alarm.ringing && (!listenMode || listenMode === 'wake'),
+  ring: (names) => {
+    alarmWake();
+    const title = names.map((name) => `«${name}»`).join(', ');
+    say(names.length === 1 ? `Таймер ${title} завершився!` : `Час вийшов! ${title}.`, 'uk', 'happy', 'nod');
+  },
+  done: (ids) => client.send?.('timers.done', { ids }),
+});
 // NTP time from the PC, to a few ms: a time.ping burst on connect and every 10 minutes (time/sync.js).
 const timeSync = createTimeSync(() => client, (level, msg) => native.log(level, msg));
 
 function startListening() {
+  if (!native.isNative && !cfg.demo && !cfg.token) return;
   touch(true);
   if ((cfg.micMode === 'off' && !native.hasPcMic()) || !native.canListen()) { subtitle(UK.noMic, 'hint', 4000); return; }
   clearTimeout(speakFallback); speakingId = null; cut = null;   // a late TTS start must not flip him to "speaking"
+  talkingSince = 0;
   native.stopSpeaking();
   lips.stop();
   setState('listening');
@@ -259,6 +284,7 @@ function startFollow() {
 
 function sendText(text, utteranceId = null, speaker = null, heardOfMe = '') {
   if (!text) return;
+  if (alarm.ringing && alarm.hear(text)) return;
   touch(true);
   pendingReply = null;   // the new words replace an answer nobody heard
   subtitle(speaker ? `${speaker}: ${text}` : text, 'user');
@@ -355,6 +381,7 @@ function interrupted(text, utteranceId, speaker) {
   talkUntil = performance.now() + TALK_WINDOW_MS;
   if (c && c.command && c.command !== 'sleep') obey(c.command);   // asked for earlier, and he had already agreed
   setState('idle');
+  if (alarm.ringing && alarm.hear(words)) return;   // «Стоп» ends the alarm even mid-sentence
   if (music.words(words)) return;
   if (HUSH.test(plainWords(words).replace(CALLED, ' ').replace(/\s+/g, ' ').trim())) {
     subtitle(words, 'user'); hideSubtitle(2500); face.gesture('nod');
@@ -392,7 +419,7 @@ function speakSilently() {
   speakFallback = setTimeout(() => finishSpeaking(), ms);
 }
 
-function finishSpeaking() {
+function finishSpeaking(interruptedAlarm = false) {
   clearTimeout(speakFallback);
   native.voiceEnded();
   talkingSince = 0;
@@ -401,12 +428,16 @@ function finishSpeaking() {
   lips.stop();
   face.mouth = null;
   if (state === 'speaking') setState('idle');
+  if (interruptedAlarm) { asked = false; talkUntil = 0; hideSubtitle(0); return; }
   hideSubtitle(2500);
   // a friend keeps looking at you for a moment after speaking (and waits for the answer if he asked)
   if (!stage.busy) { stage.look = { x: 0, y: 0.03 }; setTimeout(() => { if (!stage.busy) stage.look = null; }, 3000); }
   talkUntil = performance.now() + TALK_WINDOW_MS;   // answer him without saying his name again
   if (command) { const cmd = command; command = null; obey(cmd); return; }
-  if (!asked && world.offerMorning()) return;   // after the greeting: the morning weather word, once a day
+  if (alarm.ringing) {
+    asked = true;
+    subtitle('«Я вже встав»  ·  «Ще п’ять хвилин»  ·  OK — вимкнути', 'hint', 12000);
+  } else if (!asked && world.offerMorning()) return;
   setTimeout(startFollow, 700);   // a short pause: the TV speaker's echo must not open the window
 }
 
@@ -452,7 +483,6 @@ native.on('stt.begin', () => {
   face.hearing = state !== 'sleeping' && earLevel(performance.now()) > 0;   // a hand to the antenna: "I hear you"
   if (listenMode === 'wake' && state === 'sleeping') { wakeFails = 0; face.impulse('squash', 0.8); }   // stirs in his sleep
   else if (listenMode === 'follow') subtitle(UK.listening, 'hint');
-  if (listenMode === 'push' || listenMode === 'follow') alarm.interaction('speech');
 });
 native.on('stt.processing', () => {
   face.voice = 0; face.hearing = false;
@@ -469,24 +499,30 @@ native.on('stt.result', ({ text, utterance_id, speaker, doa, from_tv: fromTv }) 
   if (mode === 'barge') { interrupted(text, utterance_id || null, (speaker && speaker.name) || null); return; }
   const from = Number.isInteger(doa) ? ` [${doa}°${fromTv ? ', TV side' : ''}]` : '';   // the PC mic's direction
   if (text && ownEcho(text)) {   // his own voice came back through the mic
-    native.log('info', `heard my own voice: «${text.slice(0, 60)}»`);
+    native.log('info', 'heard my own voice');
     if (mode === 'wake' && state === 'sleeping') scheduleWake(500);
     return;
   }
+  if (alarm.ringing && text) {
+    if (state === 'listening') setState('idle');
+    if (fromTv && !CALLED.test(text)) return;
+    if (alarm.hear(text)) return;
+    if (mode !== 'push' && !CALLED.test(text)) return;
+  }
   if (text && music.words(text)) { if (state === 'listening') setState('idle'); return; }
   if (mode === 'wake' && state === 'sleeping') {
-    if (!CALLED.test(text)) { native.log('info', `asleep: heard talk, not his name: «${text.slice(0, 80)}»${from}`); scheduleWake(500); return; }
+    if (!CALLED.test(text)) { native.log('info', `asleep: ignoring room speech${from}`); scheduleWake(500); return; }
     wakeUp();
     director.activity();
   } else if (mode === 'wake') {   // awake, the room ear: only what is meant for him
     wakeFails = 0;
     // from the TV's side (ears, EARS_TV_FILTER) without his name: the TV talking, even in the answer window
     if (!CALLED.test(text) && (fromTv || performance.now() > talkUntil || THANKS.test(text))) {
-      native.log('info', `heard talk, not for him: «${text.slice(0, 80)}»${from}`);
+      native.log('info', `ignoring room speech${from}`);
       return;
     }
   }
-  if (text && from) native.log('info', `heard${from}: «${text.slice(0, 80)}»`);
+  if (text && from) native.log('info', `heard${from}: ${text.length} chars`);
   if (text) sendText(text, utterance_id || null, (speaker && speaker.name) || null);
 });
 native.on('stt.error', ({ code, message }) => {
@@ -691,8 +727,11 @@ if (updateWaiting) { native.ackUpdate(); offerUpdate(); }
 
 // ---------------------------------------------------------------- server
 function makeClient() {
-  if (cfg.demo) { status('демо', 'wait'); return { connected: false, close() {}, sendText() {} }; }
-  const c = new ZhuzhykClient(cfg.wsUrl, cfg.token);
+  if (cfg.demo || (!cfg.token && !native.isNative)) {
+    status(cfg.demo ? 'демо' : 'очікую токен', 'wait');
+    return { connected: false, close() {}, sendText() {} };
+  }
+  const c = new ZhuzhykClient(cfg.wsUrl, cfg.token, native.isNative);
   c.on('status', ({ state: s }) => {
     if (s === 'online') {
       status('онлайн', 'ok');
@@ -702,6 +741,7 @@ function makeClient() {
       status('токен?', 'bad'); setState('error'); subtitle(UK.unauthorized, 'hint');
     } else if (s === 'offline') {
       status('офлайн', 'bad');
+      if (!native.isNative) setOutput(false);
       // the PC mic speaks through this server: without it no stt.end will come, so stop waiting for one
       // (the server says mic.status again once both are back)
       pcMicStatus({ pc: false });
@@ -718,12 +758,21 @@ function makeClient() {
   });
   c.on('page.version', (p) => pageVersion(p.page));
   c.on('session.ready', (p) => { pageVersion(p.page); setTimeZone(p.tz); setDateLanguage(p.default_language); });   // home zone & date language
+  c.on('session.ready', (p) => {
+    if (typeof p.primary === 'boolean') setOutput(p.primary);
+    else setOutput(true);   // older backend
+    timers.update(p.timers);
+    if (!native.isNative) c.send('client.visibility', { hidden: document.hidden });
+  });
+  c.on('timers.update', timers.update);
   c.on('weather.update', (w) => world.onWeather(w));
   c.on('alarm.update', (a) => alarm.onUpdate(a));
-  c.on('announce', (a) => announce(a, performance.now()));   // Home Assistant asks him to say something
+  c.on('announce', (a) => { if (primary) announce(a, performance.now()); });
   c.on('time.pong', (p) => timeSync.pong(p));
   // the PC microphone (ears/ears.py): while it runs it listens instead of the TV's own mic
   const pcMicStatus = ({ pc }) => {
+    pcAvailable = pc;
+    pc = pc && primary && (native.isNative || cfg.room);
     if (!!pc === native.hasPcMic()) return;
     const was = listenMode;
     if (was) { native.stopListening(); listenMode = null; }   // close the mic that is open now
@@ -732,6 +781,20 @@ function makeClient() {
     if (was === 'wake' && state === 'sleeping') scheduleWake(500);
   };
   c.on('mic.status', pcMicStatus);
+  function setOutput(active) {
+    if (!native.isNative && document.hidden) active = false;
+    primary = active;
+    alarm.setPrimary(active);
+    pcMicStatus({ pc: pcAvailable });
+  }
+  c.on('output.primary', ({ active }) => setOutput(active));
+  if (!native.isNative) {
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) setOutput(false);
+      c.send('client.visibility', { hidden: document.hidden });
+      if (!document.hidden) c.wake();
+    });
+  }
   c.on('music.play', (p) => { if (listenMode === 'wake') listenMode = null; music.play(p); });
   c.on('music.key', (p) => music.key(p));
   c.on('music.check', () => music.check());
@@ -745,6 +808,52 @@ function makeClient() {
   return c;
 }
 let client = makeClient();
+if (!native.isNative) {
+  if (!cfg.demo && !cfg.debug) {
+    document.body.classList.add('browser');
+    const form = $('#chat'), field = $('#chat-text'), mic = $('#chat-mic');
+    form.hidden = false;
+    const pairing = !cfg.token;
+    const disconnect = $('#disconnect');
+    disconnect.hidden = pairing;
+    disconnect.onclick = () => {
+      client.close();
+      native.stopListening();
+      native.stopSpeaking();
+      for (const storage of [sessionStorage, localStorage]) {
+        for (const key of ['zhuzhyk.token', 'shushyk.token', 'zhuzhyk.session', 'shushyk.session', 'zhuzhyk.alarm']) {
+          storage.removeItem(key);
+        }
+      }
+      location.reload();
+    };
+    if (pairing) {
+      field.type = 'password';
+      field.placeholder = 'Токен із ПК';
+      field.setAttribute('aria-label', field.placeholder);
+      $('#chat-send').textContent = 'Підключити';
+    }
+    mic.hidden = pairing || !(cfg.room || (window.isSecureContext && native.canListen()));
+    mic.onclick = () => { if (state === 'listening') native.stopListening(); else startListening(); };
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      const value = field.value.trim();
+      if (!value) return;
+      if (pairing) {
+        try {
+          const response = await fetch('/api/config', { headers: { Authorization: 'Bearer ' + value }, redirect: 'error', cache: 'no-store' });
+          if (!response.ok) { subtitle(response.status === 401 ? UK.unauthorized : UK.offline, 'hint', 5000); return; }
+          sessionStorage.setItem('zhuzhyk.token', value);
+          location.reload();
+        } catch { subtitle(UK.offline, 'hint', 5000); }
+      } else {
+        if (!client.connected) { subtitle(UK.offline, 'hint', 5000); return; }
+        sendText(value);
+        field.value = '';
+      }
+    };
+  }
+}
 
 // The PC has a newer page (backend/app/page.py): reload it at a quiet moment, without greeting again.
 let myPage = '';
@@ -790,9 +899,9 @@ function reloadWhenQuiet() {
 
 /** A word from the house (POST /api/announce): wakes him quietly; waits while he listens, thinks or talks (up to a minute). */
 function announce(a, since) {
-  if (!a || !a.text) return;
+  if (!primary || !a || !a.text) return;
   if (state === 'sleeping') alarmWake();
-  if (state !== 'idle') {
+  if (state !== 'idle' || voiceBusy() || alarm.ringing || (paused && !music.on)) {
     if (performance.now() - since < 60000) setTimeout(() => announce(a, since), 1500);
     return;
   }
@@ -830,12 +939,22 @@ addEventListener('keydown', (e) => {
     }
     return;   // OK on a focused button clicks it (the browser's own behaviour)
   }
+  if (e.target?.closest?.('#chat')) return;
   const inField = e.target && e.target.tagName === 'INPUT';
   if (inField) { if (e.key === 'Enter') { sendText(e.target.value.trim()); e.target.value = ''; } return; }
   if (e.target && e.target.tagName === 'BUTTON') return;  // let buttons handle OK
   if (e.key === 'Enter' || e.key === ' ' || e.key === 'MediaPlayPause') {
     e.preventDefault();
     if (e.repeat) return;  // a held OK button must not toggle listening on and off
+    if (alarm.ringing) {
+      alarm.interaction('key');
+      asked = false;
+      if (listenMode) { native.stopListening(); listenMode = null; }
+      if (voiceBusy()) { native.stopSpeaking(); finishSpeaking(); }
+      if (state === 'listening') setState('idle');
+      hideSubtitle(0);
+      return;
+    }
     if (state === 'listening' && listenMode === 'push') {
       // Ignore a second press in the first second: the recognizer is still starting.
       if (performance.now() - listenStartedAt > 1200) native.stopListening();
@@ -932,7 +1051,7 @@ function greet() {
   face.gesture('small_wave');
   head.sparkle(1);
   if (cfg.token) say(justUpdated ? `Ура! Я оновився до версії ${justUpdated}!` : UK.hello, 'uk', 'happy', 'none');
-  else subtitle(UK.unauthorized, 'hint');
+  else if (!native.isNative && !cfg.demo) subtitle('Введіть токен із налаштувань Жужика на ПК', 'hint');
 }
 let quietStart = false;   // the page reloaded itself: he comes back without a word
 try { quietStart = sessionStorage.getItem(QUIET_KEY) === '1' && !justUpdated; sessionStorage.removeItem(QUIET_KEY); } catch {}

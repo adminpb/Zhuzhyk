@@ -211,6 +211,51 @@ def test_alarm_done_from_the_tv_clears_it(alarm_app):
     assert app.state.alarm.at is None
 
 
+def test_snooze_uses_elapsed_minutes_and_survives_restart(tmp_path):
+    alarm = _alarm(_ms(2026, 12, 31, 23, 58), tmp_path)
+    at = alarm.set("23:59", "Вставай!", "Оля")["at"]
+    assert not alarm.snooze(at, 5)
+    alarm.now_ms.ms = at + 17_000
+    for invalid in [0, -1, True, 1.5, "5", 61]:
+        assert not alarm.snooze(at, invalid)
+    assert alarm.snooze(at, 5)
+    assert not alarm.snooze(at, 5) and not alarm.done(at)
+    saved = _alarm(alarm.now_ms.ms, tmp_path)
+    assert saved.time == "00:04" and saved.who == "Оля"
+    assert saved.at == _ms(2027, 1, 1, 0, 4, 17)
+
+
+def test_unsaved_snooze_keeps_original_alarm_ringing(tmp_path):
+    alarm = _alarm(_ms(2026, 12, 31, 6, 58), tmp_path)
+    at = alarm.set("07:00")["at"]
+    alarm.now_ms.ms = at
+    previous = alarm.payload()
+    alarm.file.with_suffix(".tmp").mkdir()
+    assert not alarm.snooze(at, 5)
+    assert alarm.payload() == previous
+
+
+def test_snooze_broadcasts_and_stale_request_only_resyncs_sender(alarm_app):
+    app, client, _ = alarm_app
+    a = app.state.alarm
+    a.now_ms = Clock(_ms(2026, 12, 17, 6, 59))
+    at = a.set("07:00")["at"]
+    a.now_ms.ms = at
+    with client.websocket_connect(f"/ws?token={TOKEN}") as tv, client.websocket_connect(f"/ws?token={TOKEN}") as pc:
+        for ws in (tv, pc):
+            assert ws.receive_json()["type"] == "session.ready"
+            assert ws.receive_json()["payload"]["at"] == at
+        request = {"type": "alarm.snooze", "id": "s1", "payload": {"at": at, "minutes": 5}}
+        tv.send_json(request)
+        changed = tv.receive_json()
+        assert changed == pc.receive_json()
+        assert changed["type"] == "alarm.update" and changed["payload"]["at"] == at + 300_000
+        pc.send_json(request)
+        assert pc.receive_json() == {**changed, "id": "s1"}
+        tv.send_json({"type": "ping"})
+        assert tv.receive_json()["type"] == "pong"
+
+
 def _connect_with_alarm(c):
     ws = c.websocket_connect(f"/ws?token={TOKEN}")
     w = ws.__enter__()

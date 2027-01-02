@@ -2,7 +2,8 @@
 <html lang="uk">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
   <meta name="color-scheme" content="dark">
   <title>Жужик</title>
   <link rel="stylesheet" href="style.css">
@@ -16,9 +17,17 @@
     <span class="credit-text"><small>by</small><b>Volodymyr Havryliuk</b></span>
   </div>
   <div id="version" class="version" aria-label="version"></div>
-  <div id="status" class="status" data-kind="wait"><i></i><span>…</span></div>
+  <div id="status" class="status" data-kind="wait"><i></i><span>…</span>
+    <button type="button" id="disconnect" hidden>Вийти</button>
+  </div>
   <div id="sky" class="sky"></div>
+  <div id="timers" aria-label="Таймери"></div>
   <div id="subtitle" class="subtitle"></div>
+  <form id="chat" method="post" hidden>
+    <input id="chat-text" aria-label="Повідомлення" placeholder="Написати Жужику…" maxlength="4000" autocomplete="off" spellcheck="false">
+    <button id="chat-mic" type="button">Говорити</button>
+    <button id="chat-send" type="submit">Надіслати</button>
+  </form>
   <div id="update-dlg" class="dlg" role="dialog" aria-labelledby="update-title" hidden>
     <h2 id="update-title">Доступна нова версія</h2>
     <p id="update-text"></p>

@@ -21,8 +21,9 @@ def _settings(tmp_path=None, **kw):
                     weather_file=str(tmp_path / "weather.json") if tmp_path else "", **kw)
 
 
-def _raw(code=61, y_min=2.0, y_max=6.0, y_precip=0.0, t_min=-1.0, t_max=4.0, prob=80, cur_code=53, snow_depth=None):
-    today = datetime.now(KYIV).date()
+def _raw(code=61, y_min=2.0, y_max=6.0, y_precip=0.0, t_min=-1.0, t_max=4.0, prob=80, cur_code=53,
+         snow_depth=None, today=None):
+    today = today or datetime.now(KYIV).date()
     days = [(today + timedelta(days=d)).isoformat() for d in (-1, 0, 1)]
     return {
         "current": {"time": f"{days[1]}T08:00", "interval": 900, "temperature_2m": -2.04,
@@ -82,20 +83,24 @@ def test_morning_text_is_stable_within_a_day_and_short():
     assert all(len(t) <= 110 for t in texts)
 
 
-def _weather(tmp_path, handler):
-    w = Weather(_settings(tmp_path))
+def _weather(tmp_path, handler, clock=None):
+    w = Weather(_settings(tmp_path), clock=clock)
     w.client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     return w
 
 
 def test_refresh_builds_the_snapshot_and_survives_a_restart(tmp_path):
+    now = datetime(2027, 1, 1, 8, tzinfo=KYIV)
     seen = []
+
+    def clock():
+        return int(now.timestamp() * 1000)
 
     def handler(req: httpx.Request):
         seen.append(req.url.params)
-        return httpx.Response(200, json=_raw())
+        return httpx.Response(200, json=_raw(today=now.date()))
 
-    w = _weather(tmp_path, handler)
+    w = _weather(tmp_path, handler, clock)
     assert asyncio.run(w.refresh()) is True
     p = seen[0]
     assert p["latitude"] == "48.6208" and p["past_days"] == "1" and p["wind_speed_unit"] == "ms"
@@ -114,12 +119,13 @@ def test_refresh_builds_the_snapshot_and_survives_a_restart(tmp_path):
     assert snap["today"] == {"min": -1.0, "max": 4.0, "precip_prob": 80, "code": 61, "kind": "rain",
                              "text": "невеликий дощ"}
     rise = datetime.fromtimestamp(snap["sun"]["rise"] / 1000, KYIV)
-    assert (rise.date(), rise.hour, rise.minute) == (datetime.now(KYIV).date(), 7, 52)
-    assert snap["morning"]["date"] == datetime.now(KYIV).date().isoformat()
-    assert "парасольк" in snap["morning"]["text"]
+    assert (rise.date(), rise.hour, rise.minute) == (now.date(), 7, 52)
+    assert snap["morning"]["date"] == now.date().isoformat()
+    assert "парасольк" in snap["morning"]["text"].casefold()
 
-    again = Weather(_settings(tmp_path))                  # a restart: the saved answer comes back at once
+    again = Weather(_settings(tmp_path), clock=clock)     # a restart: the saved answer comes back at once
     assert again.payload()["current"] == c
+    assert again.payload()["morning"] == snap["morning"]
 
 
 def test_failed_fetch_keeps_no_data_and_never_raises(tmp_path):

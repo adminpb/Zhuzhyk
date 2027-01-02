@@ -34,6 +34,7 @@ from .security import require_token, token_ok
 from .sessions import Session, SessionStore
 from .memory import HOME, PeopleMemory
 from .music import Music
+from .timers import Timers
 from .voice import Utterance, Voice, VoiceUnavailable, WhoSpeaks
 from .tts import Speech, TtsUnavailable
 from .usage import Spend, note as spend_note
@@ -44,6 +45,7 @@ from .page import Page
 from .updates import Updates
 from .ears import Ears
 from .house import House
+from .household import Household
 from .version import APP_VERSION, APP_VERSION_CODE
 
 log = logging.getLogger("zhuzhyk")
@@ -102,9 +104,17 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
         app.state.weather = Weather(settings, clock=app.state.ntp.now_ms)
         app.state.geo = app.state.weather.geo   # where home is: found by IP geolocation unless pinned in config
         app.state.alarm = Alarm(settings, clock=app.state.ntp.now_ms)
-        app.state.sockets = set()      # open TV connections: server-initiated news (weather, alarm) goes to all
+        app.state.timers = Timers(
+            Path(settings.alarm_file).with_name("timers.json") if settings.alarm_file else None,
+            app.state.ntp.now_ms, lambda payload: broadcast(app, "timers.update", payload),
+        )
+        app.state.sockets = {}  # connection order breaks ties between clients with the same output priority
+        app.state.primary = None
+        app.state.output_lock = asyncio.Lock()
         app.state.ears = Ears()        # the PC microphone program (ears/ears.py), when it is running
         app.state.house = House(settings)   # Home Assistant: what is in the house and how to run it
+        book_path = Path(settings.memory_path).with_name("household.json") if settings.memory_path else None
+        app.state.household = Household(book_path, settings.zone)
         app.state.music = Music(Path(settings.music_file) if settings.music_file else None)
         app.state.brain = brain or ClaudeBrain(settings, spend=app.state.spend,
                                                weather=lambda: app.state.weather.context_line(),
@@ -113,7 +123,8 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
                                                home=lambda: app.state.geo.place.city if app.state.weather.enabled
                                                else "",
                                                house=app.state.house if app.state.house.enabled else None,
-                                               music=app.state.music)
+                                               music=app.state.music, timers=app.state.timers,
+                                               household=app.state.household)
         app.state.sessions = SessionStore(settings.history_turns, settings.session_ttl_seconds, settings.default_language)
         app.state.voice = Voice(settings.voice_url, owner)
         app.state.memory = PeopleMemory(settings.memory_path)
@@ -134,8 +145,9 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
         if app.state.house.enabled:
             await app.state.house.refresh(force=True)
             log.info("house: Home Assistant %s, %s entities", settings.ha_url, len(app.state.house.devices))
+        watches = asyncio.create_task(watch_loop(app)) if app.state.house.enabled else None
         yield
-        for task in (ntp_task, weather_task, page_task):
+        for task in (ntp_task, weather_task, page_task, watches):
             if task:
                 task.cancel()
         await app.state.voice.close()
@@ -296,8 +308,10 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
         request_app.state.speech.note_style(reply.text, reply.speaking_style.value)   # the voice follows the tone
         speaker = person or ((f"можливо {who.maybe}" if who.maybe else "незнайомий голос") if who and who.has_voice
                              else "голос не перевірено")
-        store.append_turn(s, f"[{clock(request_app)}, {speaker}] {text}",
-                          reply.model_dump_json(include={"text", "language", "emotion", "gesture", "speaking_style"}))
+        household_turn = bool(who and who.household_turn)
+        if not household_turn:
+            store.append_turn(s, f"[{clock(request_app)}, {speaker}] {text}",
+                              reply.model_dump_json(include={"text", "language", "emotion", "gesture", "speaking_style"}))
 
         if learn_follow_up and await voice.enroll(person, [utterance_id]):
             log.info("voice of '%s' learned from a follow-up (score %.2f)", person, u.score)
@@ -314,7 +328,7 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
                 s.voice_name, s.voice_at = s.just_enrolled, time.time()
 
         # facts go to the person whose voice this is; a stranger's wait until that same voice gets a name
-        learned = [f for f in reply.memory_updates if f and f.strip()]
+        learned = [] if household_turn else [f for f in reply.memory_updates if f and f.strip()]
         try:
             if enrolled_now:
                 memory.apply(enrolled_now, s.pending_facts + learned)
@@ -325,13 +339,15 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
             elif stranger and learned:
                 s.pending_facts = (s.pending_facts + learned)[-20:]
             home = [f for f in reply.home_memory if f and f.strip()]
-            if home and (person or enrolled_now):   # only a voice of the family writes what the home knows
+            if not household_turn and home and (person or enrolled_now):
                 request_app.state.home_memory.apply(HOME, home)
-            if person or enrolled_now:
+            if not household_turn and (person or enrolled_now):
                 memory.remember_exchange(person or enrolled_now, text, reply.text)
         except Exception:  # noqa: BLE001 - memory must never cost the reply
             log.exception("memory update failed")
         await apply_alarm(request_app, reply, person or enrolled_now or "")
+        if who and who.matched_name and len(reply.text) <= 1600 and reply.command == Command.none:
+            reply.text += request_app.state.household.take_message(who.matched_name)
         return reply
 
     async def apply_alarm(request_app: FastAPI, reply, who: str) -> None:
@@ -355,6 +371,26 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
             return
         await broadcast(request_app, "alarm.update", alarm.payload())
 
+    async def select_output(request_app: FastAPI) -> None:
+        """Choose one output for shared alerts. A TV takes priority over a visible browser."""
+        state = request_app.state
+        async with state.output_lock:
+            while True:
+                candidates = (ws for ws in state.sockets if state.sockets[ws] != "hidden")
+                selected = min(candidates, key=lambda ws: state.sockets[ws] == "browser", default=None)
+                previous = state.primary
+                if previous is selected:
+                    return
+                state.primary = selected
+                for sock in (previous, selected):
+                    if sock not in state.sockets or state.sockets[sock] == "legacy":
+                        continue
+                    event = Envelope(type="output.primary", payload={"active": sock is selected})
+                    try:
+                        await asyncio.wait_for(sock.send_text(event.model_dump_json()), timeout=5)
+                    except Exception:
+                        state.sockets.pop(sock, None)
+
     async def broadcast(request_app: FastAPI, type_: str, payload: dict) -> None:
         """Sends one envelope to every open TV connection; a dead or stuck socket is simply skipped."""
         text = Envelope(type=type_, payload=payload).model_dump_json()
@@ -362,7 +398,21 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
             try:
                 await asyncio.wait_for(sock.send_text(text), timeout=5)
             except Exception:  # noqa: BLE001 - the socket's own handler notices the disconnect and cleans up
-                request_app.state.sockets.discard(sock)
+                request_app.state.sockets.pop(sock, None)
+                await select_output(request_app)
+
+    async def watch_loop(request_app: FastAPI) -> None:
+        house = request_app.state.house
+        while True:
+            await asyncio.sleep(15)
+            if not house.watches or request_app.state.primary is None:
+                continue
+            try:
+                await house.refresh()
+                for text in await house.check_watches():
+                    await broadcast(request_app, "announce", AnnounceRequest(text=text, language=settings.default_language).model_dump())
+            except Exception:
+                log.exception("home status check failed")
 
     async def ntp_loop(request_app: FastAPI) -> None:
         """Exact time now, then every hour; after a failure again in five minutes (the last offset stays)."""
@@ -483,7 +533,7 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
     @app.post("/api/announce", dependencies=[Depends(require_token)])
     async def announce(body: AnnounceRequest, request: Request):
         """Home Assistant (rest_command) asks ZHUZHYK to say something on every open TV."""
-        log.info("announce: %.120s", body.text)
+        log.info("announce: %d chars", len(body.text))
         await broadcast(request.app, "announce", body.model_dump())
         return {"ok": True, "tvs": len(request.app.state.sockets)}
 
@@ -550,26 +600,41 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
         await websocket.accept()
         store: SessionStore = websocket.app.state.sessions
         s = store.get_or_create(websocket.query_params.get("session_id"))
+        kind = websocket.query_params.get("client")
 
         async def send(type_: str, payload: dict | None = None, id_: str | None = None):
             await websocket.send_text(Envelope(type=type_, id=id_, payload=payload or {}).model_dump_json())
 
         # tz / default_language: the TV shows the home's time zone and the calendar in the home's language
+        state = websocket.app.state
+        tv_first = kind == "tv" and not any(k in ("legacy", "tv") for k in state.sockets.values())
+        timers = state.timers.payload()
         await send("session.ready", {"session_id": s.id, "language": s.language, "tz": settings.timezone,
                                      "default_language": settings.default_language,
-                                     "page": websocket.app.state.page.version})
+                                     "primary": kind is None or tv_first,
+                                     "page": websocket.app.state.page.version,
+                                     "timers": timers})
         snap = websocket.app.state.weather.payload()
         if snap:
             await send("weather.update", snap)   # the TV paints the sky right away, not in up to an hour
-        await send("alarm.update", websocket.app.state.alarm.payload())   # set or not: the TV mirrors it
+        alarm_snapshot = state.alarm.payload()
+        await send("alarm.update", alarm_snapshot)
         ears: Ears = websocket.app.state.ears
         if ears.connected:   # a PC microphone listens instead of the TV's own (none is the page's default)
             await send("mic.status", ears.status())
         music: Music = websocket.app.state.music
         music.ears = lambda on: ears.music(music.owner, on)
-        websocket.app.state.sockets.add(websocket)
+        websocket.app.state.sockets[websocket] = kind if kind in ("tv", "browser", "hidden") else "legacy"
         busy = asyncio.Lock()
         try:
+            # A change made during the greeting preceded registration for broadcasts.
+            if timers["items"] != state.timers.payload()["items"]:
+                await send("timers.update", state.timers.payload())
+            if alarm_snapshot["at"] != state.alarm.payload()["at"]:
+                await send("alarm.update", state.alarm.payload())
+            await select_output(websocket.app)
+            if tv_first and state.primary is not websocket:
+                await send("output.primary", {"active": False})
             while True:
                 raw = await websocket.receive_text()
                 try:
@@ -580,10 +645,22 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
 
                 if msg.type == "ping":
                     await send("pong", id_=msg.id)
+                elif msg.type == "client.visibility" and kind in ("browser", "hidden"):
+                    if websocket in websocket.app.state.sockets:
+                        websocket.app.state.sockets[websocket] = "hidden" if msg.payload.get("hidden") else "browser"
+                        await select_output(websocket.app)
                 elif msg.type == "time.ping":
                     # the TV measures the round trip itself and sets its clock to server_time + rtt / 2
                     await send("time.pong", {"t0": msg.payload.get("t0"), "server_time": websocket.app.state.ntp.now_ms()},
                                msg.id)
+                elif msg.type == "timers.done":
+                    await websocket.app.state.timers.done(msg.payload.get("ids"))
+                elif msg.type == "alarm.snooze":
+                    alarm = websocket.app.state.alarm
+                    if alarm.snooze(msg.payload.get("at"), msg.payload.get("minutes")):
+                        await broadcast(websocket.app, "alarm.update", alarm.payload())
+                    else:
+                        await send("alarm.update", alarm.payload(), msg.id)
                 elif msg.type == "alarm.done":
                     alarm: Alarm = websocket.app.state.alarm
                     if alarm.done(msg.payload.get("at")):
@@ -619,7 +696,8 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
         except WebSocketDisconnect:
             pass
         finally:
-            websocket.app.state.sockets.discard(websocket)
+            websocket.app.state.sockets.pop(websocket, None)
+            await select_output(websocket.app)
             await music.page_gone(websocket)
             await ears.page_gone(websocket)
 
@@ -656,7 +734,7 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
     if not frontend.is_absolute():
         frontend = (Path(__file__).resolve().parent.parent / frontend).resolve()
     if settings.serve_frontend and frontend.is_dir():
-        # Browser preview of the TV page: http://<pc>:8000/?token=...
+        # Browser frontend: pair at / using the token form.
         app.mount("/", FreshStaticFiles(directory=frontend, html=True), name="frontend")
 
     return app

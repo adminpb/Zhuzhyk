@@ -14,6 +14,8 @@ from pydantic import ValidationError
 from .. import season
 from .. import house as house_mod
 from .. import music as music_mod
+from .. import timers as timer_mod
+from .. import household as household_mod
 from ..config import Settings
 from ..contract import AssistantReply, AvatarState, Emotion, fallback_reply, reply_json_schema
 from ..voice import WhoSpeaks
@@ -53,7 +55,8 @@ class ClaudeBrain:
     def __init__(self, settings: Settings, client: anthropic.AsyncAnthropic | None = None, spend: Any = None,
                  weather: Callable[[], str] | None = None, alarm: Callable[[], str] | None = None,
                  clock: Callable[[], int] | None = None, home: Callable[[], str] | None = None,
-                 house: Any = None, music: Any = None) -> None:
+                 house: Any = None, music: Any = None, timers: timer_mod.Timers | None = None,
+                 household: household_mod.Household | None = None) -> None:
         self._s = settings
         self._spend = spend          # adds up what every response costs (app/usage.py)
         self._weather = weather      # one line about the real weather at home (app/weather.py), "" if unknown
@@ -61,6 +64,8 @@ class ClaudeBrain:
         self._home = home            # the detected home city (app/geo.py), "" if unknown
         self._house = house          # Home Assistant (app/house.py): tools and the «Дім» list, or None
         self._music = music          # app/music.py: finds songs and keeps the queue
+        self._timers = timers
+        self._household = household
         self._clock = clock or (lambda: int(time.time() * 1000))   # NTP-corrected epoch ms (app/ntp.py)
         # Credentials come from ANTHROPIC_API_KEY or an `ant auth login` profile; never from the TV.
         # A voice turn cannot wait minutes: one retry, then ZHUZHYK says he lost his thought.
@@ -76,6 +81,10 @@ class ClaudeBrain:
             tools.extend(house_mod.TOOLS)
         if self._music is not None:
             tools.append(music_mod.TOOL)
+        if self._timers is not None:
+            tools.append(timer_mod.TOOL)
+        if self._household is not None:
+            tools.append(household_mod.TOOL)
         return tools
 
     def _system_blocks(self) -> list[dict[str, Any]]:
@@ -151,7 +160,9 @@ class ClaudeBrain:
         log.info("web search %r -> %d chars", query[:80], len(text))
         return text or "nothing found"
 
-    async def _run_tool(self, name: str, args: dict[str, Any]) -> str:
+    async def _run_tool(self, name: str, args: dict[str, Any], who: WhoSpeaks | None = None) -> str:
+        if name == "household" and self._household is not None:
+            return self._household.run(args, who)
         if name == "web_search":
             try:
                 return await self._search(args.get("query", ""))
@@ -160,6 +171,8 @@ class ClaudeBrain:
                 return "web search is unavailable right now"
         if name == "find_music" and self._music is not None:
             return await self._music.find(args.get("songs") or [])
+        if name == "manage_timers" and self._timers is not None:
+            return await self._timers.run(args)
         if self._house is not None:
             return await self._house.run(name, args)
         return f"unknown tool {name}"
@@ -210,8 +223,8 @@ class ClaudeBrain:
                     results = []
                     for b in response.content:
                         if getattr(b, "type", None) == "tool_use":
-                            out = await self._run_tool(b.name, dict(b.input or {}))
-                            log.info("tool %s %s -> %.160s", b.name, json.dumps(b.input, ensure_ascii=False)[:160], out)
+                            out = await self._run_tool(b.name, dict(b.input or {}), who)
+                            log.info("tool %s completed", b.name)
                             results.append({"type": "tool_result", "tool_use_id": b.id, "content": out})
                     messages.append({"role": "user", "content": results})
                 else:
