@@ -9,6 +9,17 @@ All notable changes to Zhuzhyk are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.4.1] - 2027-01-02
+
+### Fixed / Виправлено
+
+- ТВ шукає новий APK при запуску, після пробудження і кожні чотири години у відкритому застосунку. Пасивне прослуховування через `ears` більше не блокує пропозицію. ПК типово перевіряє реліз кожні 240 хвилин. Для переходу оновіть Compose та сервіс `updater`.
+  TV checks on start, resume and every four hours. The PC updater also defaults to four hours.
+- Скажіть «Жужику, оновись», «Перевір оновлення» чи «Яка в тебе версія?» або натисніть **Перевірити оновлення** в налаштуваннях ТВ. Жужик повідомляє про завантаження й помилки. На старому APK перезапустіть застосунок і зачекайте хвилину.
+  Voice and remote checks report progress and failures. Restart older TV apps once to discover this release.
+- ТВ звіряє підпис APK з установленим застосунком, пакет, версію та SHA-256. Голос не запускає інсталятор. Підтвердьте оновлення пультом і в Android.
+  TV checks the signing certificate and requires on-screen confirmation.
+
 ## [2.4.0] - 2027-01-02
 
 ### Added / Додано
@@ -208,7 +219,8 @@ All notable changes to Zhuzhyk are documented here. The format follows
 - 🏷️ Версія в кутку екрана (`v.1.0.0`), єдине джерело версії - файл `VERSION`.
   The version in the screen corner (`v.1.0.0`), one source of truth - the `VERSION` file.
 
-[Unreleased]: https://github.com/adminpb/Zhuzhyk/compare/v2.4.0...HEAD
+[Unreleased]: https://github.com/adminpb/Zhuzhyk/compare/v2.4.1...HEAD
+[2.4.1]: https://github.com/adminpb/Zhuzhyk/compare/v2.4.0...v2.4.1
 [2.4.0]: https://github.com/adminpb/Zhuzhyk/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/adminpb/Zhuzhyk/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/adminpb/Zhuzhyk/compare/v2.1.1...v2.2.0

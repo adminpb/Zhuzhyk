@@ -9,6 +9,7 @@ import { EMOTION_NAMES } from './expressions/presets.js';
 import { ZhuzhykClient } from './network/client.js';
 import { World } from './world.js';
 import { createAlarm } from './alarm.js';
+import { updateIntent, updateMessage, updateMaySpeak } from './updates.js';
 import { createTimers } from './timers.js';
 import { createTimeSync } from './time/sync.js';
 import { setTimeZone, setDateLanguage } from './time/kyiv.js';
@@ -155,6 +156,7 @@ function scheduleWake(ms) {
 }
 
 function wakeUp(quiet = false) {
+  native.checkAfterWake();
   wokeAfterMin = sleptAt ? (performance.now() - sleptAt) / 60000 : 0;
   setState('idle');
   face.setEmotion('surprised', 1.5); face.impulse('squash', 2.5); face.gesture('stretch'); head.sweep();
@@ -288,6 +290,19 @@ function sendText(text, utteranceId = null, speaker = null, heardOfMe = '') {
   touch(true);
   pendingReply = null;   // the new words replace an answer nobody heard
   subtitle(speaker ? `${speaker}: ${text}` : text, 'user');
+  const update = native.isNative && updateIntent(text);
+  if (update) {
+    setState('idle');
+    asked = false;
+    wokeAfterMin = 0;
+    if (update === 'version') {
+      say(`На телевізорі в мене версія ${native.appVersion()}.`, 'uk', 'happy', 'nod');
+    } else {
+      say('Перевіряю оновлення.', 'uk', 'curious', 'nod');
+      native.checkUpdate();
+    }
+    return;
+  }
   if (!client.connected) { setState('idle'); face.setEmotion('concerned', 3); subtitle(UK.offline, 'hint', 5000); return; }
   client.sendText(text, { utterance_id: utteranceId, woke_after_min: wokeAfterMin > 0.5 ? Math.round(wokeAfterMin) : 0,
     interrupted: heardOfMe.slice(-200) });
@@ -452,7 +467,6 @@ function obey(cmd) {
   else if (cmd === 'set_alarm') { face.gesture('nod'); head.sparkle(0.6); }
   else if (cmd === 'cancel_alarm') face.gesture('nod');
   else if (/_music$/.test(cmd)) music.command(cmd.slice(0, -6));
-  else if (cmd === 'install_update') native.installUpdate();   // the system installer asks to confirm
 }
 
 // native / browser speech events
@@ -588,6 +602,7 @@ if (!native.isNative && !cfg.demo) {
 const justUpdated = native.takeJustUpdated();   // the first start after an update: greet() says so
 let updateWaiting = native.pendingUpdate();     // {version}: downloaded and verified (UpdateChecker.kt)
 let updateTimer = 0;
+let updateNotice = '';
 // The update dialog: «Оновити» opens the system installer, «Деталі» shows what is new, «Пізніше» waits for the
 // next start of the app. Driven by the remote (see the keydown handler).
 const dlg = {
@@ -684,9 +699,17 @@ dlg.later.addEventListener('click', () => { closeUpdateDialog(); subtitle('До�
 /** A new version is ready: at a quiet moment he says so and the dialog asks whether to update. */
 function offerUpdate() {
   clearTimeout(updateTimer);
-  if (!updateWaiting) return;
-  if (state !== 'idle' || !director.live || !greeted || paused || listenMode || command || stage.busy) {
-    updateTimer = setTimeout(offerUpdate, 20000);   // asleep or busy talking: later (no per-frame checks)
+  if (!updateWaiting && !updateNotice) return;
+  if (!updateMaySpeak({ state, listenMode, paused,
+    busy: !director.live || !greeted || command || stage.busy || voiceBusy() || cut || alarm.ringing || installing })) {
+    updateTimer = setTimeout(offerUpdate, 1200);
+    return;
+  }
+  if (listenMode === 'wake') { listenMode = null; native.stopListening(); }
+  if (updateNotice) {
+    const text = updateNotice;
+    updateNotice = '';
+    say(text, 'uk', 'neutral', 'nod');
     return;
   }
   const u = updateWaiting;
@@ -694,7 +717,32 @@ function offerUpdate() {
   say(`У мене є оновлення ${u.version}! Глянь віконце.`, 'uk', 'excited', 'small_wave');
   showUpdateDialog(u);
 }
-native.on('update.ready', (u) => { native.ackUpdate(); updateWaiting = u; offerUpdate(); });
+native.on('update.ready', (u) => {
+  native.ackUpdate();
+  updateNotice = '';
+  updateWaiting = u;
+  if (u.manual && state === 'error') setState('idle');
+  if (u.manual && state === 'sleeping' && !paused) touch();
+  offerUpdate();
+});
+native.on('update.status', (p) => {
+  if (state === 'sleeping' && !paused) touch();
+  if (state === 'error') setState('idle');
+  if (p.code === 'checking') {
+    updateNotice = '';
+    updateWaiting = null;
+    if (!voiceBusy()) subtitle(updateMessage(p), 'hint', 5000);
+    return;
+  }
+  updateNotice = updateMessage(p);
+  offerUpdate();
+});
+native.on('update.error', () => {
+  installing = '';
+  clearTimeout(installCheck);
+  updateNotice = updateMessage({ code: 'installer' });
+  offerUpdate();
+});
 native.on('update.permission', () => { installing = 'permission'; });
 native.on('update.denied', (u) => {   // the app (2.1.1+) says the permission is still off
   clearTimeout(installCheck);

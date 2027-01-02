@@ -71,4 +71,4 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon --console=plain
+          ./gradlew testDebugUnitTest assembleDebug --no-daemon --console=plain
