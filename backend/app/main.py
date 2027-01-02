@@ -125,7 +125,7 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
         book_path = Path(settings.memory_path).with_name("household.json") if settings.memory_path else None
         app.state.household = Household(book_path, settings.zone)
         app.state.music = Music(Path(settings.music_file) if settings.music_file else None)
-        app.state.local = LocalCommands(app.state.alarm, app.state.timers, app.state.house)
+        app.state.local = LocalCommands(app.state.alarm, app.state.timers, app.state.house, settings.local_only)
         app.state.brain = None if settings.local_only else brain or ClaudeBrain(settings, spend=app.state.spend,
                                                weather=lambda: app.state.weather.context_line(),
                                                alarm=lambda: app.state.alarm.context_line(),

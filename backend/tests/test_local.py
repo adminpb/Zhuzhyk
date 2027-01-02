@@ -121,6 +121,33 @@ def test_lights_require_exact_unique_match_and_only_use_on_off(tmp_path):
         assert house.run.await_count == 2
 
 
+def test_what_the_rules_do_not_fully_understand_goes_to_the_model_untouched(tmp_path):
+    brain = FakeBrain()
+    app = create_app(config(tmp_path), brain=brain)
+    with TestClient(app) as client:
+        app.state.speech.refresh_account = AsyncMock()
+        house = app.state.house
+        house.token = "test"
+        house.refresh = AsyncMock()
+        house.run = AsyncMock(return_value='{"done":true}')
+        house.devices = {
+            "light.table": {"domain": "light", "name": "Стіл", "area": "Кухня"},
+            "light.ceiling": {"domain": "light", "name": "Стеля", "area": "Кухня"},
+            "light.lamp": {"domain": "light", "name": "Торшер", "area": "Вітальня"},
+        }
+        phrases = ["Вимкни світло", "Вимкни світло на кухні", "Вимкни світло у всьому домі",
+                   "Увімкни світло у вітальні тепліше", "Постав чай на три хвилини і вимкни світло",
+                   "Постав таймер", "Розбуди мене через пів години"]
+        for phrase in phrases:
+            chat(client, phrase)
+        assert [call[1] for call in brain.calls] == phrases
+        house.run.assert_not_awaited()
+        assert not app.state.timers.items and app.state.alarm.at is None
+        chat(client, "Вимкни світло у вітальні")   # one lamp: still done here
+        house.run.assert_awaited_once_with("home_control", {"entity_id": "light.lamp", "service": "turn_off"})
+        assert len(brain.calls) == len(phrases)
+
+
 def test_malformed_batches_and_dst_gaps_never_change_the_schedule(tmp_path):
     settings = config(tmp_path, timezone="Europe/Berlin", local_only=True)
     app = create_app(settings)
