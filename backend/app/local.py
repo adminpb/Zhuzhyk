@@ -1,4 +1,8 @@
-"""Small, explicit Ukrainian commands handled before the model. No tool selection by free text."""
+"""Small, explicit Ukrainian commands handled before the model. No tool selection by free text.
+
+What the rules do not fully understand goes to the model untouched: nothing is done by halves here. Only without a
+model (LOCAL_ONLY) he asks to say it more exactly.
+"""
 
 import json
 import re
@@ -68,8 +72,11 @@ def remaining(seconds: int) -> str:
 
 
 class LocalCommands:
-    def __init__(self, alarm: Alarm, timers: Timers, house: House):
-        self.alarm, self.timers, self.house = alarm, timers, house
+    def __init__(self, alarm: Alarm, timers: Timers, house: House, local_only: bool = False):
+        self.alarm, self.timers, self.house, self.local_only = alarm, timers, house, local_only
+
+    def _unsure(self, hint: str) -> AssistantReply | None:
+        return AssistantReply(text=hint) if self.local_only else None
 
     async def reply(self, raw: str, who: str = "") -> AssistantReply | None:
         text = re.sub(r"^жужик[у]?,? ", "", normalize(raw)).removesuffix(" будь ласка").rstrip(",")
@@ -89,7 +96,7 @@ class LocalCommands:
             if wake[1].startswith("через "):
                 seconds, _ = duration(wake[1][6:])
                 if not 60 <= seconds <= 86400:
-                    return AssistantReply(text="Уточни час пробудження, наприклад, через десять хвилин.")
+                    return self._unsure("Уточни час пробудження, наприклад, через десять хвилин.")
                 return self._alarm(now + seconds * 1000, who)
             at = re.fullmatch(r"(завтра )?(?:о|об|на) (.+)", wake[1])
             if at and (at[2] in HOURS or re.fullmatch(r"[0-9]{1,2}(?:[:.][0-9]{2})?", at[2])):
@@ -108,7 +115,7 @@ class LocalCommands:
         batch = timer_batch(text)
         if batch is not None:
             if not batch:
-                return AssistantReply(text="Нічого не запустив. Скажи назву й тривалість кожного таймера.")
+                return self._unsure("Нічого не запустив. Скажи назву й тривалість кожного таймера.")
             return await self._timers("start", batch)
         if text in ("таймери", "які таймери", "покажи таймери", "скільки залишилося"):
             return await self._timers("list")
@@ -148,7 +155,7 @@ class LocalCommands:
             return AssistantReply(text="Такого таймера немає." if name else "Активних таймерів немає.")
         return AssistantReply(text="Таймери. " + ", ".join(entries) + ".")
 
-    async def _light(self, on: bool, target: str) -> AssistantReply:
+    async def _light(self, on: bool, target: str) -> AssistantReply | None:
         if not self.house.enabled:
             return AssistantReply(text="Home Assistant не підключено.")
         await self.house.refresh()
@@ -163,7 +170,7 @@ class LocalCommands:
                     or ROOMS.get(target) == area):
                 matches.append(eid)
         if len(matches) != 1:
-            return AssistantReply(text="Назви одну лампу точніше. Світло залишив як було.")
+            return self._unsure("Назви одну лампу точніше. Світло залишив як було.")
         result = await self.house.run("home_control", {"entity_id": matches[0],
                                                        "service": "turn_on" if on else "turn_off"})
         if not result.startswith("{") or not json.loads(result).get("done"):
