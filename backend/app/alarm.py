@@ -65,6 +65,18 @@ class Alarm:
 
     # -- changes
 
+    def set_local(self, at: int | None, who: str = "") -> bool:
+        """Set an exact deadline or cancel. Do not confirm unpersisted local commands."""
+        before = self.at, self.time, self.message, self.who
+        self.at = at
+        self.time = datetime.fromtimestamp(at / 1000, self.tz).strftime("%H:%M") if at is not None else ""
+        self.message = default_message(self.time) if self.time else ""
+        self.who = who[:40] if self.time else ""
+        if self._save():
+            return True
+        self.at, self.time, self.message, self.who = before
+        return False
+
     def set(self, hhmm: str, message: str = "", who: str = "") -> dict:
         """Sets (or replaces) the alarm; ValueError for a time that is not HH:MM."""
         t = normalize_hhmm(hhmm)

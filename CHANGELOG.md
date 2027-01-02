@@ -11,6 +11,8 @@ All notable changes to Zhuzhyk are documented here. The format follows
 
 ### Added / Додано
 
+- Локальне виконання українських команд часу, таймерів, будильника та освітлення. `LOCAL_ONLY=true` вимикає хмарні запити бекенду до Claude й ElevenLabs.
+  Local Ukrainian time, timer, alarm and light commands with an optional model-free backend mode.
 - Одноразові QR-запрошення для браузерів, окремі токени TV, перегляд і відкликання доступу на ПК.
   One-time browser pairing links, per-TV credentials, device listing and revocation from the home server.
 

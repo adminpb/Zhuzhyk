@@ -124,7 +124,7 @@ class AlarmBrain(FakeBrain):
 @pytest.fixture
 def alarm_app():
     brain = AlarmBrain()
-    app = create_app(Settings(zhuzhyk_token=TOKEN, serve_frontend=False), brain=brain)
+    app = create_app(Settings(zhuzhyk_token=TOKEN, serve_frontend=False, local_commands=False), brain=brain)
     with TestClient(app) as c:
         yield app, c, brain
 
