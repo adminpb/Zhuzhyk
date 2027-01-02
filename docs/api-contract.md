@@ -17,7 +17,7 @@
 |---|---|---|---|
 | GET | `/health` | ні | `status`, `v`, версія застосунку `version` і час роботи `uptime_s` |
 | GET | `/api/version` | ні | `version` і числовий `versionCode` |
-| GET | `/api/update` | так | версія для TV, `apk_url`, `sha256`, `notes`, поточна версія та стан оновлень |
+| GET | `/api/update` | так | версія для TV, `apk_url`, `sha256`, `notes`, `current`, `enabled`, `status`. Для ручного запиту додайте `?refresh=true` |
 | GET | `/api/config` | так | мови, часовий пояс, стани, емоції, `features` (`chat`, `audio`, `memory`, `smart_home`, `tts`), статистика `tts` |
 | POST | `/api/pair` | запрошення | Тіло `text/plain` з одноразовим кодом `zp_…`. Відповідь `{"token":"zd_…"}` з `Cache-Control: no-store`. Код діє 300 с, токен 90 діб. `403` без HTTPS, `401` для невірного або використаного коду |
 | DELETE | `/api/pair` | токен пристрою | Відкликати свій токен → `{"ok":true}`. Спільний ключ не дає права відкликати інший токен через цей маршрут |
@@ -116,7 +116,7 @@
 | `time.ping` | `{"t0":123}` | `time.pong` |
 | `alarm.done` | `at` з поточного будильника | `alarm.update` |
 | `alarm.snooze` | `at` поточного сигналу та `minutes` (ціле число 1–60) | `alarm.update` для всіх після збереження або поточний стан лише відправнику за помилки |
-| `timers.done` | `{"ids":["…"]}`, до шести ідентифікаторів | `timers.update` після видалення завершених таймерів. Передчасні та невідомі ідентифікатори ігноруються |
+| `timers.done` | `{"ids":["…"]}`, до шести ідентифікаторів | `timers.update` після видалення завершених таймерів. Клієнт надсилає це, коли таймер почули або нагадування вичерпано, а не після першого сигналу. Передчасні та невідомі ідентифікатори ігноруються |
 | `client.visibility` | `{"hidden":true}` або `{"hidden":false}` від браузера | повторний вибір пристрою для сповіщень |
 | `user.text` | `text`, необов'язкові `language`, `utterance_id`, `interrupted` (вимовлений фрагмент), `woke_after_min` | `avatar.state` (thinking), потім `assistant.response` |
 | `mic.listen` | `lang` і `mode` (`push`, `follow`, `wake`, `room`) | `mic.event` від мікрофона на ПК |
@@ -181,7 +181,7 @@
 | `scheduleAlarm(tvEpochMs, trustedAt)`, `cancelAlarm()`, `takePendingAlarm()` | резервний будильник Android, час у мс |
 | `dance(mode, festive)`, `danceBeat(bpm, ageMs, calm)` | анімація поверх YouTube та синхронізація з ритмом |
 | `appVersion()`, `appVersionCode()`, `takeJustUpdated()` | версія, числовий код і перший запуск після оновлення |
-| `checkUpdate()`, `pendingUpdate()`, `ackUpdate()`, `canInstallUpdates()`, `installUpdate()` | перевірка, готовий APK, підтвердження події, дозвіл та інсталятор |
+| `checkUpdate()`, `checkAfterWake()`, `pendingUpdate()`, `ackUpdate()`, `canInstallUpdates()`, `installUpdate()` | ручна перевірка, відкладена після пробудження, готовий APK, підтвердження події, дозвіл та інсталятор |
 | `playMusic(id)`, `musicKey("play" \| "pause")`, `musicActive()`, `endMusic(front)` | пісні в застосунку YouTube на ТВ (з 2.3.0) |
 | `openSettings()` | відкрити нативний екран налаштувань |
 | `log(level, message)` | записати в logcat |
@@ -206,7 +206,8 @@
 | `stt.end` | кінець фрази |
 | `alarm.ring` | `at` — час спрацювання будильника |
 | `remote.voice` | натиснуто голосову кнопку пульта |
-| `update.ready` | дані готового оновлення, зокрема `version`, `versionCode` і `notes` |
+| `update.status` | `code` та `version` під час ручної перевірки. Стани `checking`, `busy`, `downloading`, `current`, `configuration`, `disabled`, `network`, `unauthorized`, `unavailable`, `rate_limited`, `invalid`, `download` |
+| `update.ready` | APK пройшов перевірки HTTPS, SHA-256, пакета, версії та підпису. Поля `version`, `versionCode`, `notes` і `manual` |
 | `update.permission`, `update.denied`, `update.error` | запит дозволу, відмова або помилка встановлення |
 | `music.failed`, `music.returned` | на ТВ немає YouTube; Жужика відкрили пультом посеред пісні |
 | `lifecycle` | `{state}` — `pause` / `resume` |
@@ -215,3 +216,9 @@
 ## Версіонування
 
 Несумісна зміна (перейменування поля, зміна семантики) → `v: 2`; нові необов'язкові поля та нові типи подій додаються в межах `v: 1`. Клієнт має ігнорувати невідомі `type` і поля.
+
+### Сумісність перевірки версії
+
+Від 2.4.1 `GET /api/update` повертає `status`. Тільки `ok` означає успішну перевірку. При `unavailable` або `rate_limited` версія може бути з кешу чи належати серверу. При `disabled` пошук вимкнений. Старі клієнти ігнорують нове поле. Сервер об’єднує одночасні перевірки. Параметр `refresh=true` скорочує звичайний термін кешування до 90 секунд і враховує обмеження GitHub.
+
+Команди версії та оновлення в новій сторінці ТВ викликають локальний місток. У браузері та старому вбудованому інтерфейсі відповідає бекенд через `user.text` або `/api/chat` з `command=none`. Голосова команда не підтверджує інсталяцію.

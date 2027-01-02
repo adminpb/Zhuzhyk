@@ -102,3 +102,23 @@ def test_once_rechecks_health_after_timeout_without_recreating(monkeypatch, comp
         updater.main()
     assert live.call_count == 4
     updater.update.assert_called_once_with("project", "/host", "2.3.0")
+
+
+def test_periodic_checks_continue_after_success(monkeypatch, compose, tmp_path):
+    (tmp_path / "docker-compose.yml").touch()
+    monkeypatch.setattr(updater, "PROJECT_DIR", str(tmp_path))
+    monkeypatch.setattr(updater, "ONCE", False)
+    monkeypatch.setattr(updater, "ENABLED", True)
+    monkeypatch.setattr(updater, "TAG", "latest")
+    monkeypatch.setenv("COMPOSE_PROJECT_NAME", "project")
+    monkeypatch.setenv("HOST_PROJECT_DIR", "/host")
+    monkeypatch.setattr(updater, "self_info", lambda: {})
+    monkeypatch.setattr(updater, "latest_release", Mock(side_effect=[("2.4.0", 14400), ("2.4.1", 14400)]))
+    monkeypatch.setattr(updater, "backend_version", lambda: "2.4.0")
+    monkeypatch.setattr(updater, "voice_ready", lambda: True)
+    monkeypatch.setattr(updater, "update", Mock(return_value=True))
+    updater.time.sleep.side_effect = [None, None, SystemExit]
+    with pytest.raises(SystemExit):
+        updater.main()
+    assert updater.time.sleep.call_args_list[1].args == (14400,)
+    updater.update.assert_called_once_with("project", "/host", "2.4.1")

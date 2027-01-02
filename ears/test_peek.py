@@ -63,6 +63,19 @@ def test_any_other_phrase_is_still_heard_to_its_end(monkeypatch):
     assert room.results() == ["Жужику, зроби світло теплішим"] and room.modes[-1] == "once"
 
 
+def test_next_alone_counts_when_nothing_follows(monkeypatch):
+    room = Room(["Жужику, наступна", "Жужику, наступна."])
+    _run(room, monkeypatch)
+    assert room.results() == ["Жужику, далі"] and "once" not in room.modes
+
+
+def test_next_week_is_a_question_not_a_skip(monkeypatch):
+    for glances in (["Жужику, наступного", "Жужику, наступного тижня"], ["Жужику, наступна", "Жужику, наступна зупинка"]):
+        room = Room(glances, whole="Жужику, наступного тижня буде дощ?", quiet_after=150)
+        _run(room, monkeypatch)
+        assert room.results() == ["Жужику, наступного тижня буде дощ?"] and room.modes[-1] == "once"
+
+
 def test_a_broken_look_does_not_lose_the_phrase(monkeypatch):
     room = Room([], whole="Жужику, далі", quiet_after=100)
     look = room.transcribe

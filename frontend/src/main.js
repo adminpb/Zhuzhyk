@@ -9,7 +9,9 @@ import { EMOTION_NAMES } from './expressions/presets.js';
 import { ZhuzhykClient } from './network/client.js';
 import { World } from './world.js';
 import { createAlarm } from './alarm.js';
-import { createTimers } from './timers.js';
+import { recoverUpdate, updateIntent, updateMessage, updateMaySpeak } from './updates.js';
+import { createTimers, timerStop } from './timers.js';
+import { playChime, stopChime } from './audio/chime.js';
 import { createTimeSync } from './time/sync.js';
 import { setTimeZone, setDateLanguage } from './time/kyiv.js';
 import { createMusic } from './music.js';
@@ -155,6 +157,7 @@ function scheduleWake(ms) {
 }
 
 function wakeUp(quiet = false) {
+  native.checkAfterWake();
   wokeAfterMin = sleptAt ? (performance.now() - sleptAt) / 60000 : 0;
   setState('idle');
   face.setEmotion('surprised', 1.5); face.impulse('squash', 2.5); face.gesture('stretch'); head.sweep();
@@ -204,21 +207,24 @@ const world = new World({
   sleepNow: () => director.sleepNow(),
 });
 
+/** say(), and a function that cuts exactly this phrase short. */
+function sayUntilStopped(text, language, emotion, gesture) {
+  say(text, language, emotion, gesture);
+  const id = speakingId;
+  return () => {
+    // A handover, touch or remote snooze can arrive during the phrase.
+    if (speakingId !== id || !voiceBusy()) return;
+    speakingId = null;
+    native.stopSpeaking();
+    finishSpeaking(true);
+  };
+}
+
 // The alarm clock: a tag under the wall clock, the chime, the TV volume to 15 and his wake-up phrase.
 alarm = createAlarm({
   THREE, clockGroup: world.clock.group, effects, native, face, head,
   send: (type, payload) => client.send?.(type, payload),
-  say: (text, language, emotion, gesture) => {
-    say(text, language, emotion, gesture);
-    const id = speakingId;
-    return () => {
-      // A handover, touch or remote snooze can arrive during the wake-up phrase.
-      if (speakingId !== id || !voiceBusy()) return;
-      speakingId = null;
-      native.stopSpeaking();
-      finishSpeaking(true);
-    };
-  },
+  say: sayUntilStopped,
   wake: alarmWake,
   paused: () => paused,
   morning: () => { if (world.checkMorning()) world.offerMorning(); },
@@ -240,10 +246,20 @@ const music = createMusic({
 const timers = createTimers($('#timers'), {
   ready: () => primary && greeted && (!paused || music.on) && (state === 'idle' || state === 'sleeping')
     && !voiceBusy() && !command && !cut && !alarm.ringing && (!listenMode || listenMode === 'wake'),
-  ring: (names) => {
+  ring: (names, again) => {
     alarmWake();
     const title = names.map((name) => `«${name}»`).join(', ');
-    say(names.length === 1 ? `Таймер ${title} завершився!` : `Час вийшов! ${title}.`, 'uk', 'happy', 'nod');
+    const text = again ? `Нагадую, час вийшов! ${title}.`
+      : names.length === 1 ? `Таймер ${title} завершився!` : `Час вийшов! ${title}.`;
+    let hush = null;
+    const speak = () => { hush = sayUntilStopped(text, 'uk', 'happy', 'nod'); };
+    const len = music.on ? 0 : playChime(again ? 1 : 0);   // over a song his voice, which pauses it, is enough
+    if (!len) { speak(); return () => hush?.(); }
+    earRestUntil = Math.max(earRestUntil, performance.now() + len + 600);   // the room ear must not hear the chime
+    const t = setTimeout(() => {   // somebody began to talk during the chime: the next ring will say it
+      if (primary && !paused && state === 'idle' && !voiceBusy() && !listenMode && !alarm.ringing) speak();
+    }, len + 150);
+    return () => { clearTimeout(t); if (!hush) stopChime(); hush?.(); };
   },
   done: (ids) => client.send?.('timers.done', { ids }),
 });
@@ -282,12 +298,38 @@ function startFollow() {
   native.listen(lang, 'follow');
 }
 
+/** Words while a timer rings. True when they only stop it; any other words to him stop it too, and are then answered. */
+function timerHeard(text) {
+  if (!timers.ringing) return false;
+  timers.stop();
+  if (!timerStop(text)) return false;
+  asked = false;
+  if (state === 'listening') setState('idle');
+  hideSubtitle(0);
+  face.gesture('nod');
+  return true;
+}
+
 function sendText(text, utteranceId = null, speaker = null, heardOfMe = '') {
   if (!text) return;
   if (alarm.ringing && alarm.hear(text)) return;
+  if (timerHeard(text)) return;
   touch(true);
   pendingReply = null;   // the new words replace an answer nobody heard
   subtitle(speaker ? `${speaker}: ${text}` : text, 'user');
+  const update = native.isNative && updateIntent(text);
+  if (update) {
+    setState('idle');
+    asked = false;
+    wokeAfterMin = 0;
+    if (update === 'version') {
+      say(`На телевізорі в мене версія ${native.appVersion()}.`, 'uk', 'happy', 'nod');
+    } else {
+      say('Перевіряю оновлення.', 'uk', 'curious', 'nod');
+      native.checkUpdate();
+    }
+    return;
+  }
   if (!client.connected) { setState('idle'); face.setEmotion('concerned', 3); subtitle(UK.offline, 'hint', 5000); return; }
   client.sendText(text, { utterance_id: utteranceId, woke_after_min: wokeAfterMin > 0.5 ? Math.round(wokeAfterMin) : 0,
     interrupted: heardOfMe.slice(-200) });
@@ -382,8 +424,10 @@ function interrupted(text, utteranceId, speaker) {
   if (c && c.command && c.command !== 'sleep') obey(c.command);   // asked for earlier, and he had already agreed
   setState('idle');
   if (alarm.ringing && alarm.hear(words)) return;   // «Стоп» ends the alarm even mid-sentence
+  if (timerStop(words) && timerHeard(words)) return;
   if (music.words(words)) return;
   if (HUSH.test(plainWords(words).replace(CALLED, ' ').replace(/\s+/g, ' ').trim())) {
+    timers.stop();   // «тихо» right after a timer: heard
     subtitle(words, 'user'); hideSubtitle(2500); face.gesture('nod');
     return;
   }
@@ -437,7 +481,8 @@ function finishSpeaking(interruptedAlarm = false) {
   if (alarm.ringing) {
     asked = true;
     subtitle('«Я вже встав»  ·  «Ще п’ять хвилин»  ·  OK — вимкнути', 'hint', 12000);
-  } else if (!asked && world.offerMorning()) return;
+  } else if (timers.ringing) subtitle('«Стоп»  ·  OK — більше не нагадувати', 'hint', 8000);
+  else if (!asked && world.offerMorning()) return;
   setTimeout(startFollow, 700);   // a short pause: the TV speaker's echo must not open the window
 }
 
@@ -452,7 +497,6 @@ function obey(cmd) {
   else if (cmd === 'set_alarm') { face.gesture('nod'); head.sparkle(0.6); }
   else if (cmd === 'cancel_alarm') face.gesture('nod');
   else if (/_music$/.test(cmd)) music.command(cmd.slice(0, -6));
-  else if (cmd === 'install_update') native.installUpdate();   // the system installer asks to confirm
 }
 
 // native / browser speech events
@@ -509,6 +553,7 @@ native.on('stt.result', ({ text, utterance_id, speaker, doa, from_tv: fromTv }) 
     if (alarm.hear(text)) return;
     if (mode !== 'push' && !CALLED.test(text)) return;
   }
+  if (text && !(fromTv && !CALLED.test(text)) && timerStop(text) && timerHeard(text)) return;
   if (text && music.words(text)) { if (state === 'listening') setState('idle'); return; }
   if (mode === 'wake' && state === 'sleeping') {
     if (!CALLED.test(text)) { native.log('info', `asleep: ignoring room speech${from}`); scheduleWake(500); return; }
@@ -588,6 +633,8 @@ if (!native.isNative && !cfg.demo) {
 const justUpdated = native.takeJustUpdated();   // the first start after an update: greet() says so
 let updateWaiting = native.pendingUpdate();     // {version}: downloaded and verified (UpdateChecker.kt)
 let updateTimer = 0;
+let updateNotice = '';
+let updateChecking = false;
 // The update dialog: «Оновити» opens the system installer, «Деталі» shows what is new, «Пізніше» waits for the
 // next start of the app. Driven by the remote (see the keydown handler).
 const dlg = {
@@ -684,9 +731,22 @@ dlg.later.addEventListener('click', () => { closeUpdateDialog(); subtitle('До�
 /** A new version is ready: at a quiet moment he says so and the dialog asks whether to update. */
 function offerUpdate() {
   clearTimeout(updateTimer);
-  if (!updateWaiting) return;
-  if (state !== 'idle' || !director.live || !greeted || paused || listenMode || command || stage.busy) {
-    updateTimer = setTimeout(offerUpdate, 20000);   // asleep or busy talking: later (no per-frame checks)
+  if (!updateNotice && (!updateWaiting || updateChecking)) return;
+  if (!paused && (updateNotice || updateWaiting?.manual)) {
+    if (state === 'sleeping') touch();
+    if (state === 'error') setState('idle');
+  }
+  if (!updateMaySpeak({ state, listenMode, paused,
+    busy: !director.live || !greeted || command || stage.busy || voiceBusy() || cut || alarm.ringing || installing })) {
+    updateTimer = setTimeout(offerUpdate, 1200);
+    return;
+  }
+  if (listenMode === 'wake') { listenMode = null; native.stopListening(); }
+  if (updateNotice) {
+    const text = updateNotice;
+    updateNotice = '';
+    say(text, 'uk', 'neutral', 'nod');
+    if (updateWaiting && !updateChecking) updateTimer = setTimeout(offerUpdate, 1200);
     return;
   }
   const u = updateWaiting;
@@ -694,7 +754,35 @@ function offerUpdate() {
   say(`У мене є оновлення ${u.version}! Глянь віконце.`, 'uk', 'excited', 'small_wave');
   showUpdateDialog(u);
 }
-native.on('update.ready', (u) => { native.ackUpdate(); updateWaiting = u; offerUpdate(); });
+native.on('update.ready', (u) => {
+  updateChecking = false;
+  native.ackUpdate();
+  updateNotice = '';
+  updateWaiting = u;
+  offerUpdate();
+});
+native.on('update.status', (p) => {
+  updateChecking = ['checking', 'busy', 'downloading'].includes(p.code);
+  if (p.code === 'checking') {
+    clearTimeout(updateTimer);
+    updateNotice = '';
+    if (dlgOpen) closeUpdateDialog();
+    if (!voiceBusy()) subtitle(updateMessage(p), 'hint', 5000);
+    return;
+  }
+  if (!updateChecking) {
+    updateWaiting = recoverUpdate(p.code, native.pendingUpdate);
+    if (updateWaiting) native.ackUpdate();
+  }
+  updateNotice = updateMessage(p);
+  offerUpdate();
+});
+native.on('update.error', () => {
+  installing = '';
+  clearTimeout(installCheck);
+  updateNotice = updateMessage({ code: 'installer' });
+  offerUpdate();
+});
 native.on('update.permission', () => { installing = 'permission'; });
 native.on('update.denied', (u) => {   // the app (2.1.1+) says the permission is still off
   clearTimeout(installCheck);
@@ -953,6 +1041,9 @@ function deliver(r) {
 }
 
 // ---------------------------------------------------------------- remote control & keyboard
+addEventListener('pointerdown', (e) => {
+  if (!e.target?.closest?.('#chat, #disconnect')) timers.stop();
+}, { passive: true });
 addEventListener('keydown', (e) => {
   if (dlgOpen) {   // the update dialog has the remote: ←/→ between buttons, ↑/↓ scroll the notes, OK presses
     const btns = [dlg.yes, dlg.details, dlg.later].filter((b) => !b.hidden);
@@ -985,6 +1076,12 @@ addEventListener('keydown', (e) => {
       if (listenMode) { native.stopListening(); listenMode = null; }
       if (voiceBusy()) { native.stopSpeaking(); finishSpeaking(); }
       if (state === 'listening') setState('idle');
+      hideSubtitle(0);
+      return;
+    }
+    if (timers.ringing && state !== 'listening') {
+      timers.stop();
+      asked = false;
       hideSubtitle(0);
       return;
     }

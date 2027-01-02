@@ -40,7 +40,7 @@
 | 🛒 **Побут** | Спільні покупки, підказки про місце речей та записки для знайомих голосів |
 | 🎤 **Розпізнавання голосів** | Whisper та локальні голосові відбитки допомагають розрізняти домочадців |
 | 🏠 **Розумний дім** | Перевіряє стан пристроїв Home Assistant, керує ними та озвучує повідомлення |
-| 🔄 **Автооновлення** | PC оновлює Docker-сервіси, а Android TV пропонує новий APK |
+| 🔄 **Автооновлення** | ПК і ТВ перевіряють релізи кожні 4 години. На ТВ скажіть [«Жужику, оновись»](docs/RUNBOOK.md#зміни-конфігурації-та-оновлення) і підтвердьте встановлення пультом |
 
 ### 🧰 Технології
 
@@ -147,7 +147,7 @@ Zhuzhyk/
 
 ### 🧪 Quality & development
 
-- Run `python -m pytest -q` from `backend/`. From the project root run `python -m pytest -q updater ears` and `node --test tests/frontend/time.test.mjs`. See [test setup](docs/RUNBOOK.md).
+- Run `python -m pytest -q` from `backend/`. From the project root run `python -m pytest -q updater ears` and `node --test tests/frontend/*.test.mjs`. See [test setup](docs/RUNBOOK.md).
 - Frontend syntax: `node --check`
 - Android build: `./gradlew assembleDebug`
 - CI runs backend, updater and microphone tests, checks frontend scripts and builds a debug APK.
