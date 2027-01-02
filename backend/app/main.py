@@ -22,6 +22,7 @@ from .alarm import Alarm
 from .config import Settings, get_settings
 from .contract import (
     API_VERSION,
+    AssistantReply,
     AvatarState,
     ChatRequest,
     ChatResponse,
@@ -47,6 +48,7 @@ from .updates import Updates
 from .ears import Ears
 from .house import House
 from .household import Household
+from .local import LocalCommands
 from .version import APP_VERSION, APP_VERSION_CODE
 
 log = logging.getLogger("zhuzhyk")
@@ -95,6 +97,11 @@ class SpeakRequest(BaseModel):
 def create_app(settings: Settings | None = None, brain: Brain | None = None,
                updates: Updates | None = None) -> FastAPI:
     settings = settings or get_settings()
+    if settings.local_only:
+        settings = settings.model_copy(update={
+            "local_commands": True, "elevenlabs_api_key": "", "auto_update": False,
+            "weather_lat": 0, "weather_auto": False, "home_city": "", "ntp_servers": "",
+        })
     logging.basicConfig(level=settings.log_level, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
     @asynccontextmanager
@@ -118,7 +125,8 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
         book_path = Path(settings.memory_path).with_name("household.json") if settings.memory_path else None
         app.state.household = Household(book_path, settings.zone)
         app.state.music = Music(Path(settings.music_file) if settings.music_file else None)
-        app.state.brain = brain or ClaudeBrain(settings, spend=app.state.spend,
+        app.state.local = LocalCommands(app.state.alarm, app.state.timers, app.state.house)
+        app.state.brain = None if settings.local_only else brain or ClaudeBrain(settings, spend=app.state.spend,
                                                weather=lambda: app.state.weather.context_line(),
                                                alarm=lambda: app.state.alarm.context_line(),
                                                clock=app.state.ntp.now_ms,
@@ -263,7 +271,21 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
         voice: Voice = request_app.state.voice
         memory: PeopleMemory = request_app.state.memory
         lang = language or s.language
-        who = await voice.who(utterance_id) if voice.enabled else None
+        who = await voice.who(utterance_id) if voice.enabled and utterance_id else None
+        if settings.local_commands:
+            local = await request_app.state.local.reply(text, (who.matched_name if who else None) or "")
+            if local:
+                if local.command in (Command.set_alarm, Command.cancel_alarm):
+                    await broadcast(request_app, "alarm.update", request_app.state.alarm.payload())
+                elif who and who.matched_name:
+                    local.text += request_app.state.household.take_message(who.matched_name)
+                # A later model turn must not receive local commands or their results in its history.
+                return local
+        if settings.local_only:
+            return AssistantReply(text="Я в локальному режимі. Можу сказати час, поставити таймер, "
+                                       "розбудити тебе або перемкнути світло.")
+        if voice.enabled and who is None:
+            who = await voice.who(None)
         u = voice.utterance(utterance_id) if voice.enabled else None
         now = time.time()
         if s.pending_voice and now - s.pending_at > settings.pending_ttl_seconds:
@@ -523,7 +545,8 @@ def create_app(settings: Settings | None = None, brain: Brain | None = None,
             "states": [s.value for s in AvatarState],
             "emotions": [e.value for e in Emotion],
             "features": {"chat": True, "audio": request.app.state.voice.enabled, "memory": True, "smart_home": request.app.state.house.enabled,
-                         "tts": request.app.state.speech.enabled},
+                         "tts": request.app.state.speech.enabled, "local_commands": settings.local_commands,
+                         "local_only": settings.local_only},
             "tts": request.app.state.speech.stats(),
         }
 

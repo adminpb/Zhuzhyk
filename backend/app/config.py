@@ -32,6 +32,8 @@ class Settings(BaseSettings):
     # Internet: Claude's server-side web search (weather, exchange rates, news, fresh facts).
     web_search: bool = True
     web_search_max_uses: int = 3      # searches per turn: enough for one question, keeps voice replies quick
+    local_commands: bool = True       # try deterministic Ukrainian commands before the model
+    local_only: bool = False          # no model fallback or cloud speech on the backend
     # Where the home is. Empty = found automatically by IP geolocation (see below). A city name here pins the
     # home to it: it is geocoded once (Open-Meteo, keyless) and the weather, sunrise and sunset follow it.
     home_city: str = ""

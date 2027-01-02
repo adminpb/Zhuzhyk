@@ -82,7 +82,8 @@ def test_chat_tool_broadcasts_and_reconnect_restores_timers(monkeypatch, tmp_pat
                                usage=SimpleNamespace(input_tokens=1, output_tokens=1))
 
     monkeypatch.setattr(ClaudeBrain, "_create", create)
-    app = create_app(Settings(zhuzhyk_token=TOKEN, serve_frontend=False, alarm_file=str(tmp_path / "alarm.json")))
+    app = create_app(Settings(zhuzhyk_token=TOKEN, serve_frontend=False, alarm_file=str(tmp_path / "alarm.json"),
+                              local_commands=False))  # exercise the model tool path
     with TestClient(app) as client, client.websocket_connect(f"/ws?token={TOKEN}") as tv:
         assert tv.receive_json()["payload"]["timers"]["items"] == []
         assert tv.receive_json()["type"] == "alarm.update"
